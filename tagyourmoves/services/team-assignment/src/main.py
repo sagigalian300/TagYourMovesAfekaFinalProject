@@ -16,7 +16,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from contract.frame.Frame import Frame
 from src.clothing_segmentation import ClothingSegmenter
-from src.long_pants_detector import has_long_pants
 from src.shirt_extractor import extract_shirt_from_player
 from src.team_clustering import assign_teams_to_players
 from src.debug_visualizer import save_debug_frame
@@ -42,7 +41,7 @@ async def lifespan(app: FastAPI):
     print("[Startup] Initializing AI Models (Loading single shared SegFormer)...")
     shared_resources["segmenter"] = ClothingSegmenter()
 
-    # checking cuda availability
+    # Checking CUDA availability
     print(f"[Device Check] Is PyTorch CUDA available? {torch.cuda.is_available()}")
     try:
         print(f"[Device Check] Model is physically loaded on: {shared_resources['segmenter'].model.device}")
@@ -71,10 +70,9 @@ app.add_middleware(
 def process_frame(image: np.ndarray, current_frame: Frame, segmenter: ClothingSegmenter) -> Frame:
     """Processes a single frame to assign teams to detected players.
 
-    Iterates through the players in the frame, identifies referees using 
-    semantic segmentation, extracts shirt crops for actual players, and 
-    assigns team IDs using clustering. Optionally saves a visual debug frame 
-    when DEBUG_MODE is enabled.
+    Iterates through the active players in the frame (excluding referees),
+    extracts shirt crops, and assigns team IDs using clustering. Optionally 
+    saves a visual debug frame when DEBUG_MODE is enabled.
 
     Args:
         image (np.ndarray): The raw image array (BGR format).
@@ -101,25 +99,16 @@ def process_frame(image: np.ndarray, current_frame: Frame, segmenter: ClothingSe
         if pred_seg.size == 0:
             continue
 
-        is_referee, skin_ratio, dark_ratio, skin_mask = has_long_pants(player_crop, pred_seg)
-        shirt_crop = None
-
-        if is_referee:
-            player.team = 0
-        else:
-            shirt_crop = extract_shirt_from_player(player_crop, pred_seg)
-            if shirt_crop.size > 0:
-                shirt_crops.append(shirt_crop)
-                valid_players.append(player)
+        shirt_crop = extract_shirt_from_player(player_crop, pred_seg)
+        if shirt_crop.size > 0:
+            shirt_crops.append(shirt_crop)
+            valid_players.append(player)
 
         if DEBUG_MODE:
             debug_records.append({
                 "player": player,
                 "box": (p_x1, p_y1, p_x2, p_y2),
                 "pred_seg": pred_seg,
-                "skin_ratio": skin_ratio,
-                "dark_ratio": dark_ratio,
-                "skin_mask": skin_mask,
                 "isolated_shirt": shirt_crop,
             })
 

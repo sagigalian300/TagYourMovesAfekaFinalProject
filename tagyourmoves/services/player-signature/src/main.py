@@ -16,7 +16,8 @@ import torch
 from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from contracts.frame.Frame import Frame
+from contract.frame.Frame import Frame
+from contract.referee.Referee import Referee
 from src.signature_extractor import SignatureExtractor
 from src.frame_processor import process_frame
 
@@ -96,8 +97,10 @@ async def extract_signatures_endpoint(
 
     try:
         frame_dict = json.loads(frame_data)
-        if "players" in frame_dict:
+        if "players" in frame_dict and frame_dict["players"] is not None:
             frame_dict["players"] = [SimpleNamespace(**p) for p in frame_dict["players"]]
+        if "referees" in frame_dict and frame_dict["referees"] is not None:
+            frame_dict["referees"] = [SimpleNamespace(**r) for r in frame_dict["referees"]]
         current_frame = Frame(**frame_dict)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid frame JSON data: {e}")

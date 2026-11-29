@@ -8,10 +8,10 @@ export default function ObjectDetection() {
   const [previewUrl, setPreviewUrl] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [imgDimensions, setImgDimensions] = useState({ width: 0, height: 0 });
-  
+
   // State for fullscreen image modal
   const [isFullscreen, setIsFullscreen] = useState(false);
-  
+
   // States for API call
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -114,10 +114,10 @@ export default function ObjectDetection() {
     // Helper function to draw boxes based on JSON structure
     const drawBox = (item, color, label, key) => {
       const { x1, y1, x2, y2, confidence } = item;
-      
+
       // Ensure coordinates exist before drawing
       if (x1 === undefined || y1 === undefined || x2 === undefined || y2 === undefined) return null;
-      
+
       const left = (x1 / imgDimensions.width) * 100;
       const top = (y1 / imgDimensions.height) * 100;
       const width = ((x2 - x1) / imgDimensions.width) * 100;
@@ -127,12 +127,12 @@ export default function ObjectDetection() {
       const confText = confidence ? ` (${(confidence * 100).toFixed(1)}%)` : '';
 
       return (
-        <div 
+        <div
           key={key}
           className="absolute border-2 shadow-sm pointer-events-none"
-          style={{ 
+          style={{
             left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%`,
-            borderColor: color 
+            borderColor: color
           }}
         >
           <span className="absolute -top-5 left-0 px-1 text-[10px] md:text-xs font-bold text-white whitespace-nowrap z-10" style={{ backgroundColor: color }}>
@@ -144,11 +144,15 @@ export default function ObjectDetection() {
 
     return (
       <>
-        {result.players?.map((player, idx) => 
+        {result.players?.map((player, idx) =>
           drawBox(player, '#3b82f6', `Player ${idx}`, `player-${idx}`)
         )}
-        
-        {result.rims?.map((rim, idx) => 
+
+        {result.referees?.map((referee, idx) =>
+          drawBox(referee, '#a855f7', `Referee ${idx}`, `referee-${idx}`)
+        )}
+
+        {result.rims?.map((rim, idx) =>
           drawBox(rim, '#ef4444', 'Rim', `rim-${idx}`)
         )}
 
@@ -160,11 +164,11 @@ export default function ObjectDetection() {
   // --- Reusable Image & BBox Component (Without buttons) ---
   const ImageWithBBoxes = ({ isExpanded = false }) => (
     <div className="relative inline-block">
-      <img 
-        src={previewUrl} 
-        alt="Preview" 
+      <img
+        src={previewUrl}
+        alt="Preview"
         onLoad={handleImageLoad}
-        className={`${isExpanded ? 'max-h-[90vh]' : 'max-h-[460px]'} w-auto block`} 
+        className={`${isExpanded ? 'max-h-[90vh]' : 'max-h-[460px]'} w-auto block`}
       />
       {renderBBoxes()}
     </div>
@@ -173,7 +177,7 @@ export default function ObjectDetection() {
   return (
     <div className="w-full text-left">
       {!file ? (
-        <div 
+        <div
           className={`border-2 border-dashed rounded-lg p-10 text-center transition-colors ${
             isDragging ? 'border-black bg-gray-50' : 'border-gray-300 hover:border-gray-400'
           }`}
@@ -186,12 +190,12 @@ export default function ObjectDetection() {
           </div>
           <p className="text-sm font-medium text-gray-700 mb-1">Drag and drop an image here</p>
           <p className="text-xs text-gray-500 mb-6">JPEG, PNG up to 10MB</p>
-          
-          <input 
-            type="file" 
-            ref={fileInputRef} 
-            onChange={handleFileChange} 
-            className="hidden" 
+
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileChange}
+            className="hidden"
             accept="image/*"
           />
           <Button variant="outline" onClick={() => fileInputRef.current?.click()} className="mx-auto">
@@ -200,18 +204,18 @@ export default function ObjectDetection() {
         </div>
       ) : (
         <div className="flex flex-col xl:flex-row gap-6 items-start">
-          
+
           {/* Image & Controls Area */}
           <div className="w-full xl:w-1/2 flex flex-col gap-4">
-            
-            {/* 
-              Image Container with absolute Expand button anchored to the container itself 
+
+            {/*
+              Image Container with absolute Expand button anchored to the container itself
             */}
             <div className="relative rounded-lg overflow-hidden border border-gray-200 shadow-sm bg-gray-100 flex items-center justify-center h-[500px]">
               <ImageWithBBoxes isExpanded={false} />
-              
+
               {/* Expand Button - Anchored to the top-right of the gray container */}
-              <button 
+              <button
                 type="button"
                 onClick={() => setIsFullscreen(true)}
                 className="absolute top-3 right-3 p-2 bg-black/70 hover:bg-black text-white rounded-md transition-colors z-20 shadow-md backdrop-blur-sm border border-gray-600 cursor-pointer"
@@ -220,7 +224,7 @@ export default function ObjectDetection() {
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg>
               </button>
             </div>
-            
+
             <div className="flex gap-2">
               <Button variant="outline" onClick={handleClear} disabled={isLoading} className="flex-1">
                 Clear
@@ -229,7 +233,7 @@ export default function ObjectDetection() {
                 {isLoading ? 'Processing...' : 'Run Detection'}
               </Button>
             </div>
-            
+
             {error && (
               <div className="p-3 text-sm text-red-600 bg-red-50 rounded-md border border-red-100">
                 {error}
@@ -244,11 +248,11 @@ export default function ObjectDetection() {
                 <span className="text-xs font-mono text-gray-400">Response JSON</span>
                 {result && (
                   <span className="text-xs font-mono text-green-400">
-                    Found: {result.players?.length || 0} Players
+                    Found: {result.players?.length || 0} Players, {result.referees?.length || 0} Referees
                   </span>
                 )}
               </div>
-              
+
               <div className="flex-1 overflow-y-auto relative custom-scrollbar">
                 {isLoading ? (
                   <div className="absolute inset-0 flex items-center justify-center">
@@ -266,7 +270,7 @@ export default function ObjectDetection() {
               </div>
             </div>
           </div>
-          
+
         </div>
       )}
 
@@ -274,9 +278,9 @@ export default function ObjectDetection() {
       {isFullscreen && (
         <div className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4">
           <ImageWithBBoxes isExpanded={true} />
-          
+
           {/* Close Button - Anchored to the top-right of the screen */}
-          <button 
+          <button
             type="button"
             onClick={() => setIsFullscreen(false)}
             className="absolute top-6 right-6 p-3 bg-gray-800 hover:bg-gray-700 text-white rounded-md transition-colors z-50 shadow-lg border border-gray-600 cursor-pointer"

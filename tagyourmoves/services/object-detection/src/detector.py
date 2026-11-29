@@ -2,26 +2,29 @@
 Module for object detection using YOLO.
 """
 
-import torch
-from typing import List
+from typing import List, Optional
 import numpy as np
+import torch
 from ultralytics import YOLO
 
 from contract.frame.Frame import Frame
 from contract.ball.Ball import Ball
 from contract.player.Player import Player
 from contract.rim.Rim import Rim
+from contract.referee.Referee import Referee
+
 
 class ObjectDetector:
     """
-    Handles loading the YOLO model and running inference on images to extract 
-    detected objects (Ball, Players, Rims).
+    Handles loading the YOLO model and running inference on images to extract
+    detected objects (Ball, Players, Rims, and Referees).
     """
 
     # Class IDs based on the trained model
     CLASS_BALL = 0
     CLASS_PLAYER = 1
     CLASS_RIM = 2
+    CLASS_REFEREE = 3
 
     def __init__(self, model_path: str):
         """
@@ -32,9 +35,9 @@ class ObjectDetector:
         """
         self.model = YOLO(model_path)
 
-        # check device
+        # Check device and move model to GPU when available
         if torch.cuda.is_available():
-            self.model.to('cuda')
+            self.model.to("cuda")
             print(f"\n[Device Check] SUCCESS! YOLO is now forced on: {self.model.device}\n")
         else:
             print("\n[Device Check] ERROR: PyTorch does NOT see the GPU (CUDA not available).\n")
@@ -49,14 +52,15 @@ class ObjectDetector:
             timestamp_ms (float): Time in milliseconds from the start of the video.
 
         Returns:
-            Frame: A Frame object containing the detected ball, players, and rims.
+            Frame: A Frame object containing the detected ball, players, rims, and referees.
         """
         # Run inference (conf=0.25 is a standard default, can be adjusted)
         results = self.model(image, conf=0.25, verbose=False)
-        
-        best_ball = None
+
+        best_ball: Optional[Ball] = None
         players: List[Player] = []
         rims: List[Rim] = []
+        referees: List[Referee] = []
 
         if results and len(results) > 0:
             boxes = results[0].boxes
@@ -70,17 +74,21 @@ class ObjectDetector:
                     # If multiple balls are detected, keep the one with the highest confidence
                     if best_ball is None or confidence > best_ball.confidence:
                         best_ball = Ball(confidence, x1, y1, x2, y2)
-                
+
                 elif class_id == self.CLASS_PLAYER:
                     players.append(Player(confidence, x1, y1, x2, y2))
-                
+
                 elif class_id == self.CLASS_RIM:
                     rims.append(Rim(confidence, x1, y1, x2, y2))
+
+                elif class_id == self.CLASS_REFEREE:
+                    referees.append(Referee(confidence, x1, y1, x2, y2))
 
         return Frame(
             frame_number=frame_number,
             timestamp_ms=timestamp_ms,
             ball=best_ball,
             rims=rims,
-            players=players
+            players=players,
+            referees=referees,
         )
