@@ -15,11 +15,16 @@ import argparse
 from typing import Optional, Tuple
 
 # main.py lives in src/ and the repair code imports its modules by bare name
-# (e.g. `from Ball import Ball` inside Frame.py), so all three folders go on the import path.
+# (e.g. `from Ball import Ball` inside Frame.py), so src/, each contract class's subfolder and
+# offline/ go on the import path. The contract subfolders are added rather than contracts/
+# itself, which would make `from Ball import Ball` return the Ball.py module (see main.py).
 # They are found from this file's location, so the script works from any folder.
 REPAIRERS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_DIR = os.path.dirname(REPAIRERS_DIR)
-sys.path[:0] = [SRC_DIR, os.path.join(REPAIRERS_DIR, "contracts"), os.path.join(REPAIRERS_DIR, "offline")]
+CONTRACT_NAMES = ("Ball", "Frame", "Player", "Rim")
+sys.path[:0] = ([SRC_DIR]
+                + [os.path.join(REPAIRERS_DIR, "contracts", name) for name in CONTRACT_NAMES]
+                + [os.path.join(REPAIRERS_DIR, "offline")])
 
 from main import parse_frames, build_response
 from Offline import repair_frames
