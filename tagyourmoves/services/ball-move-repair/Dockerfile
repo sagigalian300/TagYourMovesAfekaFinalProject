@@ -27,4 +27,8 @@ CMD ["uvicorn", "main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "
 # How to run docker container:
 # docker will create a copy of the image (container) that will be removed automatically afterwards, and maps port 8000 of the container to port 8003 of this computer.
     # docker run --rm -p 8003:8000 tagyourmoves-ball-move-repair
+<<<<<<< HEAD
 # then the API docs are at http://localhost:8003/docs
+=======
+# then the API docs are at http://localhost:8003/docs
+>>>>>>> f33f0f34514dff00bd77a2d448992204d6847b48

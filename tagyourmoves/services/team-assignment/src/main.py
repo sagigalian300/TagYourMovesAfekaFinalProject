@@ -19,9 +19,14 @@ from src.clothing_segmentation import ClothingSegmenter
 from src.long_pants_detector import has_long_pants
 from src.shirt_extractor import extract_shirt_from_player
 from src.team_clustering import assign_teams_to_players
+from src.debug_visualizer import save_debug_frame
+
+# Global flag: if True segmentation results will be saved as an image for debug
+DEBUG_MODE = True
 
 # Global dictionary to hold the AI model in memory while the server runs
 shared_resources = {}
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -44,7 +49,6 @@ async def lifespan(app: FastAPI):
     except AttributeError:
         print("[Device Check] Couldn't access model.device directly, but CUDA status above indicates capability.")
 
-
     print("[Startup] Server is ready to accept requests.")
     
     yield
@@ -52,22 +56,25 @@ async def lifespan(app: FastAPI):
     print("[Shutdown] Cleaning up resources...")
     shared_resources.clear()
 
+
 app = FastAPI(title="Team Assignment Microservice", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"], # Allow Next.js frontend
+    allow_origins=["http://localhost:3000"],  # Allow Next.js frontend
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 def process_frame(image: np.ndarray, current_frame: Frame, segmenter: ClothingSegmenter) -> Frame:
     """Processes a single frame to assign teams to detected players.
 
     Iterates through the players in the frame, identifies referees using 
     semantic segmentation, extracts shirt crops for actual players, and 
-    assigns team IDs using clustering.
+    assigns team IDs using clustering. Optionally saves a visual debug frame 
+    when DEBUG_MODE is enabled.
 
     Args:
         image (np.ndarray): The raw image array (BGR format).
@@ -79,6 +86,7 @@ def process_frame(image: np.ndarray, current_frame: Frame, segmenter: ClothingSe
     """
     shirt_crops = []
     valid_players = []
+    debug_records = []
     img_height, img_width = image.shape[:2]
 
     for player in current_frame.players:
@@ -89,21 +97,42 @@ def process_frame(image: np.ndarray, current_frame: Frame, segmenter: ClothingSe
         if player_crop.size == 0:
             continue
 
-        # Filter Referees uniformly using the shared segmenter
-        if has_long_pants(player_crop, segmenter):
-            player.team = 0
+        pred_seg = segmenter.get_segmentation_mask(player_crop)
+        if pred_seg.size == 0:
             continue
 
-        # Extract shirts for valid players uniformly using the shared segmenter
-        shirt_crop = extract_shirt_from_player(image, player, segmenter)
-        if shirt_crop.size > 0:
-            shirt_crops.append(shirt_crop)
-            valid_players.append(player)
-            
-    # Cluster valid players into teams
-    assign_teams_to_players(valid_players, shirt_crops)
-    
+        is_referee, skin_ratio, dark_ratio, skin_mask = has_long_pants(player_crop, pred_seg)
+        shirt_crop = None
+
+        if is_referee:
+            player.team = 0
+        else:
+            shirt_crop = extract_shirt_from_player(player_crop, pred_seg)
+            if shirt_crop.size > 0:
+                shirt_crops.append(shirt_crop)
+                valid_players.append(player)
+
+        if DEBUG_MODE:
+            debug_records.append({
+                "player": player,
+                "box": (p_x1, p_y1, p_x2, p_y2),
+                "pred_seg": pred_seg,
+                "skin_ratio": skin_ratio,
+                "dark_ratio": dark_ratio,
+                "skin_mask": skin_mask,
+                "isolated_shirt": shirt_crop,
+            })
+
+    dominant_colors_bgr = assign_teams_to_players(valid_players, shirt_crops)
+
+    if DEBUG_MODE and debug_records:
+        for record in debug_records:
+            record["dominant_color_bgr"] = dominant_colors_bgr.get(id(record["player"]))
+
+        save_debug_frame(image, debug_records)
+
     return current_frame
+
 
 @app.post("/assign-teams")
 async def assign_teams_endpoint(
