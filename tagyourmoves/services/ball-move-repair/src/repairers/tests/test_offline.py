@@ -6,20 +6,16 @@ import cv2
 from typing import List, Optional
 from ultralytics import YOLO
 
-# The repair code and its Frame/Ball/Player/Rim classes import each other by bare module name
-# (e.g. `from Ball import Ball` inside Frame.py, which can't be changed), so this script puts
-# their folders on the import path itself: it runs from tests/, which Python doesn't search.
-# Each contract class has its own subfolder (contracts/Ball/Ball.py), and it's those subfolders
-# that go on the path: from contracts/ itself, `from Ball import Ball` would return the Ball.py
-# module instead of the class (see main.py)
+
 REPAIRERS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SERVICE_DIR = os.path.dirname(os.path.dirname(REPAIRERS_DIR))
 CONTRACT_NAMES = ("Ball", "Frame", "Player", "Rim")
-sys.path[:0] = [os.path.join(REPAIRERS_DIR, "contracts", name) for name in CONTRACT_NAMES]
+sys.path[:0] = [os.path.join(SERVICE_DIR, "contracts", name) for name in CONTRACT_NAMES]
 sys.path.insert(0, os.path.join(REPAIRERS_DIR, "offline"))
 
 # Detector weights live in the service's modules/ folder, outside src/, so they aren't
 # mixed with code and aren't copied into the Docker image
-MODELS_DIR = os.path.join(os.path.dirname(os.path.dirname(REPAIRERS_DIR)), "modules")
+MODELS_DIR = os.path.join(SERVICE_DIR, "modules")
 
 from Ball import Ball
 from Player import Player

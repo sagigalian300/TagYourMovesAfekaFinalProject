@@ -16,12 +16,11 @@ import random
 import numpy as np
 from typing import Callable, Dict, List, Optional, Tuple
 
-# Same import path as test_offline.py sets up. Repeated here rather than relying on importing
-# test_offline first, so reordering the imports below can't break this file.
-# Each contract class's own subfolder goes on the path, not contracts/ itself (see main.py)
+
 REPAIRERS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SERVICE_DIR = os.path.dirname(os.path.dirname(REPAIRERS_DIR))
 CONTRACT_NAMES = ("Ball", "Frame", "Player", "Rim")
-sys.path[:0] = [os.path.join(REPAIRERS_DIR, "contracts", name) for name in CONTRACT_NAMES]
+sys.path[:0] = [os.path.join(SERVICE_DIR, "contracts", name) for name in CONTRACT_NAMES]
 sys.path.insert(0, os.path.join(REPAIRERS_DIR, "offline"))
 
 from Frame import Frame

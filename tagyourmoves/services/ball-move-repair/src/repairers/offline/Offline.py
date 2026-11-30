@@ -4,8 +4,9 @@ from scipy.optimize import linear_sum_assignment
 from filterpy.kalman import KalmanFilter
 from filterpy.common import Q_discrete_white_noise
 
-from contracts.Frame import Frame
-from contracts.Ball import Ball
+
+from Frame import Frame
+from Ball import Ball
 from CameraMotion import estimate_camera_motion, to_reference, from_reference
 
 # All distances below are expressed in ball diameters, so they scale with zoom / resolution.

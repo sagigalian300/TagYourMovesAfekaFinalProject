@@ -16,15 +16,12 @@ from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
-# The repair code and its Frame/Ball/Player/Rim classes import each other by bare module
-# name (e.g. `from Ball import Ball` inside Frame.py, which can't be changed), so their
-# folders have to be on the import path: one per contract class, and offline/ for the algorithm.
-# Each class lives in its own subfolder (contracts/Ball/Ball.py), so it's those subfolders that
-# go on the path, not contracts/ itself: from contracts/, `from Ball import Ball` would find the
-# Ball/ folder and return the Ball.py module instead of the class, failing only when it's called
-REPAIRERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "repairers")
+
+SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+REPAIRERS_DIR = os.path.join(SRC_DIR, "repairers")
+CONTRACTS_DIR = os.path.join(os.path.dirname(SRC_DIR), "contracts")
 CONTRACT_NAMES = ("Ball", "Frame", "Player", "Rim")
-sys.path[:0] = [os.path.join(REPAIRERS_DIR, "contracts", name) for name in CONTRACT_NAMES]
+sys.path[:0] = [os.path.join(CONTRACTS_DIR, name) for name in CONTRACT_NAMES]
 sys.path.insert(0, os.path.join(REPAIRERS_DIR, "offline"))
 
 from Ball import Ball

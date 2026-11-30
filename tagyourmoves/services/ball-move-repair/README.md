@@ -308,11 +308,11 @@ ball-move-repair/
 ├── requirements-dev.txt       Extra dependencies for the local scripts (YOLO, OpenCV)
 ├── .dockerignore              Keeps videos, weights and caches out of the image
 ├── modules/                   Detector weights for the local scripts (yolo26s.pt, ...)
-└── src/                       All code
+├── contracts/                 Contract classes shared between services (do not modify)
+│   └── Ball/Ball.py, Frame/Frame.py, Player/Player.py, Rim/Rim.py
+└── src/                       Service code
     ├── main.py                FastAPI app: endpoints, request parsing and validation
     └── repairers/
-        ├── contracts/             Contract classes shared between services (do not modify)
-        │   └── Ball.py, Frame.py, Player.py, Rim.py
         ├── offline/               The estimation algorithm, used by main.py
         │   ├── Offline.py             repair_frames() (the entry point), player tracking,
         │   │                          Kalman smoothing, gap filling
@@ -324,12 +324,15 @@ ball-move-repair/
 ```
 
 `Ball.py`, `Frame.py`, `Player.py` and `Rim.py` are part of the shared contract between services
-and must not be changed. The shared `contracts/` folder at the repository root is still empty on
-this branch, so the service uses its own copies in `src/repairers/contracts/`.
+and must not be changed. They live in `contracts/` in the service root, outside `src/`, one class
+per subfolder.
 
 The code imports these modules by their bare names (for example `Frame.py` does
-`from Ball import Ball`), so every entry point puts `contracts/` and `offline/` on Python's
-import path itself: `main.py`, `repair_only.py`, `test_offline.py` and `evaluate_offline.py`.
+`from Ball import Ball`), so every entry point puts each contract subfolder (`contracts/Ball/`,
+`contracts/Frame/`, ...) and `offline/` on Python's import path itself: `main.py`,
+`repair_only.py`, `test_offline.py` and `evaluate_offline.py`. Adding `contracts/` itself
+instead would make `from Ball import Ball` return the `Ball.py` module rather than the class.
+A new contract class also needs its name added to `CONTRACT_NAMES` in those four files.
 Those few lines at the top of each file are the only place to change if the folders move again.
 
 ---
