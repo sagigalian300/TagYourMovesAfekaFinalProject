@@ -5,9 +5,7 @@ torchvision==0.19.0+cu118
 
 ultralytics
 scikit-learn
-
-transformers<=4.48.3
-Pillow
+opencv-python
 
 fastapi
 uvicorn

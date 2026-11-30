@@ -10,15 +10,9 @@ from typing import List, Dict, Any
 
 
 def _draw_legend(canvas: np.ndarray) -> None:
-    """Draws a semi-transparent color legend on the top-left corner of the frame.
-
-    Args:
-        canvas (np.ndarray): The BGR image to draw the legend onto in-place.
-    """
+    """Draws a semi-transparent color legend on the top-left corner of the frame."""
     items = [
-        ((255, 255, 0), "Mask: Shirt Kept (Class 4)"),
-        ((0, 0, 255), "Mask: Filtered Skin/Edge"),
-        ((0, 255, 0), "Mask: Torso Fallback"),
+        ((255, 255, 0), "Mask: Jersey Detected"),
         ((255, 0, 0), "Box: Team 1"),
         ((0, 0, 255), "Box: Team 2"),
         ((255, 255, 255), "Inner Square: Dominant Color"),
@@ -26,10 +20,9 @@ def _draw_legend(canvas: np.ndarray) -> None:
 
     x0, y0 = 10, 10
     line_h = 22
-    box_w = 265
+    box_w = 240
     box_h = len(items) * line_h + 16
 
-    # Semi-transparent dark background for readability
     overlay = canvas.copy()
     cv2.rectangle(overlay, (x0, y0), (x0 + box_w, y0 + box_h), (20, 20, 20), -1)
     cv2.addWeighted(overlay, 0.7, canvas, 0.3, 0, dst=canvas)
@@ -57,16 +50,7 @@ def save_debug_frame(
     output_dir: str = "debug_outputs",
     alpha: float = 0.45
 ) -> None:
-    """Renders segmentation masks, dominant color swatches, and a legend.
-
-    Args:
-        image (np.ndarray): The original full BGR frame.
-        debug_records (List[Dict[str, Any]]): List of dicts containing 'player',
-            'box' (x1, y1, x2, y2), 'pred_seg', and optionally 'dominant_color_bgr' 
-            and 'isolated_shirt'.
-        output_dir (str): Directory path where debug images will be saved.
-        alpha (float): Transparency factor for the segmentation mask overlay.
-    """
+    """Renders segmentation masks, dominant color swatches, and a legend."""
     os.makedirs(output_dir, exist_ok=True)
     canvas = image.copy()
 
@@ -78,29 +62,16 @@ def save_debug_frame(
         roi = canvas[y1:y2, x1:x2]
         overlay = roi.copy()
 
-        # Class 4 = Upper-clothes, visualized with skin/edge filtering and fallback
-        raw_shirt_mask = (pred_seg == 4)
-        isolated_shirt = record.get("isolated_shirt")
-
-        if isolated_shirt is not None and isolated_shirt.size > 0:
-            cleaned_shirt_mask = np.any(isolated_shirt > 0, axis=2)
-
-            kept_mask = raw_shirt_mask & cleaned_shirt_mask
-            filtered_out_mask = raw_shirt_mask & (~cleaned_shirt_mask)
-            fallback_mask = (~raw_shirt_mask) & cleaned_shirt_mask
-
-            overlay[kept_mask] = (255, 255, 0)          # Cyan - Kept shirt pixels
-            overlay[filtered_out_mask] = (0, 0, 255)    # Red - Filtered skin/edge
-            overlay[fallback_mask] = (0, 255, 0)        # Green - Torso fallback
-        else:
-            overlay[raw_shirt_mask] = (255, 255, 0)
+        # Render cyan overlay for detected jersey mask
+        jersey_mask = (pred_seg > 0)
+        overlay[jersey_mask] = (255, 255, 0)  # Cyan
 
         cv2.addWeighted(overlay, alpha, roi, 1 - alpha, 0, dst=roi)
 
-        if player.team == 1:
+        if getattr(player, "team", None) == 1:
             color = (255, 0, 0)      # Blue - Team 1
             role_text = "T1"
-        elif player.team == 2:
+        elif getattr(player, "team", None) == 2:
             color = (0, 0, 255)      # Red - Team 2
             role_text = "T2"
         else:
@@ -109,7 +80,6 @@ def save_debug_frame(
 
         cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 2)
 
-        # Draw dominant color swatch in top-left corner of the player box
         dom_bgr = record.get("dominant_color_bgr")
         if dom_bgr is not None:
             swatch_size = 16
@@ -118,10 +88,9 @@ def save_debug_frame(
             cv2.rectangle(canvas, (x1 + 2, y1 + 2), (sx2, sy2), dom_bgr, -1)
             cv2.rectangle(canvas, (x1 + 2, y1 + 2), (sx2, sy2), (255, 255, 255), 1)
 
-        label = f"{role_text}"
         cv2.putText(
             canvas,
-            label,
+            role_text,
             (x1, max(15, y1 - 8)),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.5,
