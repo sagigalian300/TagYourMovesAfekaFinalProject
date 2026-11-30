@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from contracts.frame.Frame import Frame
+from contract.frame.Frame import Frame
 from src.crop_extractor import extract_player_crops
 from src.signature_extractor import SignatureExtractor
 
