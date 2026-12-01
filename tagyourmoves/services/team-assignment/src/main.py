@@ -37,7 +37,7 @@ async def lifespan(app: FastAPI):
         app (FastAPI): The FastAPI application instance.
     """
     print("[Startup] Initializing Custom YOLOv8-seg Model...")
-    shared_resources["segmenter"] = ClothingSegmenter(model_path="detectors/shirt_segmentation2.pt")
+    shared_resources["segmenter"] = ClothingSegmenter(model_path="detectors/shirt_segmentation3.pt")
 
     print(f"[Device Check] Is PyTorch CUDA available? {torch.cuda.is_available()}")
     print(f"[Device Check] Model device: {shared_resources['segmenter'].device}")
