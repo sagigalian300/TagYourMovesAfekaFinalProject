@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, useRef, useEffect } from 'react';
+import { io } from 'socket.io-client';
 import Button from '@/components/ui/Button';
 
-// Backend Orchestrator Endpoint
-const ANALYZE_VIDEO_URL = 'http://localhost:3005/api/analyze/video';
-const EXTRACTION_FPS = 6;
-const TEAM_ASSIGNMENT_INTERVAL = 6;
+// Socket.IO Server Host
+const SOCKET_SERVER_URL = 'http://localhost:3005';
+const EXTRACTION_FPS = 25;
+const TEAM_ASSIGNMENT_INTERVAL = 25;
 
 // Helper to keep sample JSON readable by collapsing 512-dim signature arrays
 const formatSampleJson = (frame) => {
@@ -38,11 +39,36 @@ export default function BackendTrackerTest() {
   // Fullscreen state
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Refs for visual playback
+  // Refs
   const fileInputRef = useRef(null);
   const visualVideoRef = useRef(null);
   const canvasRef = useRef(null);
   const animationRef = useRef(null);
+  const socketRef = useRef(null);
+  const startTimeRef = useRef(null);
+
+  // --- Socket.IO Lifecycle Management ---
+  useEffect(() => {
+    // Initialize persistent WebSocket connection
+    socketRef.current = io(SOCKET_SERVER_URL, {
+      transports: ['websocket'],
+      autoConnect: true,
+    });
+
+    socketRef.current.on('connect', () => {
+      console.log('[Socket] Connected to orchestrator with ID:', socketRef.current.id);
+    });
+
+    socketRef.current.on('disconnect', () => {
+      console.log('[Socket] Disconnected from orchestrator');
+    });
+
+    return () => {
+      if (socketRef.current) {
+        socketRef.current.disconnect();
+      }
+    };
+  }, []);
 
   // --- Drag & Drop Handlers ---
   const handleDragOver = (e) => { e.preventDefault(); setIsDragging(true); };
@@ -75,46 +101,77 @@ export default function BackendTrackerTest() {
     setIsFullscreen(false);
   };
 
-  // --- Core Pipeline: Send full video to Backend Orchestrator ---
+  // --- Core Socket Pipeline Execution ---
   const handleRunPipeline = async () => {
-    if (!file) return;
+    if (!file || !socketRef.current) return;
 
     setStatus("processing");
-    setProgressMsg("Processing video on server (extracting frames, detecting & tracking)...");
+    setProgressMsg("Uploading video file to server...");
     setError(null);
     setTrackedFrames([]);
     setProcessingTime(null);
 
-    const startTime = performance.now();
+    startTimeRef.current = performance.now();
 
     try {
+      // Step 1: Upload the file via HTTP to receive the server-assigned videoPath
       const formData = new FormData();
       formData.append('video', file);
-      formData.append('fps', EXTRACTION_FPS.toString());
-      formData.append('teamAssignmentInterval', TEAM_ASSIGNMENT_INTERVAL.toString());
-      
-      // Do not set Content-Type manually so the browser attaches the multipart boundary
-      const response = await fetch(ANALYZE_VIDEO_URL, {
+
+      const uploadResponse = await fetch('http://localhost:3005/api/analyze/upload', {
         method: 'POST',
         body: formData,
       });
 
-      let data = null;
-      try {
-        data = await response.json();
-      } catch {
-        // Fallback if server returned a non-JSON error body
+      const uploadData = await uploadResponse.json();
+
+      if (!uploadResponse.ok) {
+        throw new Error(uploadData?.error || 'Failed to upload video file to server.');
       }
 
-      if (!response.ok) {
-        throw new Error(data?.error || `Server responded with status ${response.status}`);
-      }
+      const serverVideoPath = uploadData.videoPath;
+      setProgressMsg("Video uploaded. Streaming frame analysis over Socket.IO...");
 
-      const elapsedSeconds = ((performance.now() - startTime) / 1000).toFixed(2);
-      setProcessingTime(elapsedSeconds);
-      setTrackedFrames(data.trackedFrames || []);
-      setStatus("done");
-      setProgressMsg("Pipeline completed successfully!");
+      // Step 2: Setup real-time listeners for frame streaming
+      socketRef.current.off('frame_processed');
+      socketRef.current.off('analysis_complete');
+      socketRef.current.off('analysis_error');
+
+      socketRef.current.on('frame_processed', (incomingFrame) => {
+        setTrackedFrames((prevFrames) => {
+          const updated = [...prevFrames, incomingFrame];
+          setProgressMsg(`Received ${updated.length} frames live from server...`);
+          return updated;
+        });
+      });
+
+      socketRef.current.on('analysis_complete', (data) => {
+        const elapsedSeconds = ((performance.now() - startTimeRef.current) / 1000).toFixed(2);
+        setProcessingTime(elapsedSeconds);
+        setStatus("done");
+        setProgressMsg(`Pipeline completed successfully! Total frames: ${data.totalFrames}`);
+      });
+
+      socketRef.current.on('analysis_error', (data) => {
+        setError(data.error || "Pipeline execution failed.");
+        setStatus("error");
+      });
+
+      // Step 3: Emit start_analysis with the server-side absolute videoPath
+      socketRef.current.emit(
+        'start_analysis',
+        {
+          videoPath: serverVideoPath,
+          fps: EXTRACTION_FPS,
+          teamAssignmentInterval: TEAM_ASSIGNMENT_INTERVAL,
+        },
+        (ack) => {
+          if (ack?.status === 'error') {
+            setError(ack.error);
+            setStatus("error");
+          }
+        }
+      );
     } catch (err) {
       setError(err.message || "Pipeline execution failed.");
       setStatus("error");
@@ -141,7 +198,6 @@ export default function BackendTrackerTest() {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
 
-    // Ensure canvas internal resolution matches the video native resolution
     if (canvas.width !== video.videoWidth) {
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
@@ -162,30 +218,34 @@ export default function BackendTrackerTest() {
       }
     }
 
-    // Drop drawing if frame is out of sync
     if (minDiff > (1000 / EXTRACTION_FPS) * 1.5) {
       animationRef.current = requestAnimationFrame(drawBoxesForCurrentTime);
       return;
     }
 
-    // Draw Players with Tracking IDs
+    // Draw Players with Tracking IDs & Team Colors
     ctx.lineWidth = 4;
     ctx.font = 'bold 24px monospace';
 
     closestFrame.players?.forEach(player => {
-      const { x1, y1, x2, y2, tracking_id } = player;
+      const { x1, y1, x2, y2, tracking_id, team } = player;
       if (x1 === undefined) return;
 
       const width = x2 - x1;
       const height = y2 - y1;
 
-      ctx.strokeStyle = '#3b82f6';
+      // Color coding based on team assignment
+      let boxColor = '#3b82f6'; // Default Blue
+      if (team === 1) boxColor = '#ef4444'; // Team 1 Red
+      if (team === 2) boxColor = '#10b981'; // Team 2 Green
+
+      ctx.strokeStyle = boxColor;
       ctx.strokeRect(x1, y1, width, height);
 
-      const label = tracking_id !== null ? `ID: ${tracking_id}` : 'Detecting...';
+      const label = tracking_id !== null ? `ID: ${tracking_id} | T:${team ?? '?'}` : 'Detecting...';
       const textWidth = ctx.measureText(label).width;
 
-      ctx.fillStyle = '#3b82f6';
+      ctx.fillStyle = boxColor;
       ctx.fillRect(x1, y1 - 30, textWidth + 10, 30);
       ctx.fillStyle = 'white';
       ctx.fillText(label, x1 + 5, y1 - 8);
@@ -195,7 +255,7 @@ export default function BackendTrackerTest() {
   };
 
   useEffect(() => {
-    if (status === "done" && visualVideoRef.current) {
+    if ((status === "done" || trackedFrames.length > 0) && visualVideoRef.current) {
       animationRef.current = requestAnimationFrame(drawBoxesForCurrentTime);
     }
     return () => {
@@ -217,8 +277,8 @@ export default function BackendTrackerTest() {
           <div className="flex justify-center mb-4 text-gray-400">
             <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
           </div>
-          <p className="text-sm font-medium text-gray-700 mb-1">Upload a short video for Backend Orchestrator Testing</p>
-          <p className="text-xs text-gray-500 mb-6">MP4, WebM up to 20MB (Server-side FFmpeg + OD + Re-ID + Tracker)</p>
+          <p className="text-sm font-medium text-gray-700 mb-1">Upload a video for Socket.IO Streaming Analysis</p>
+          <p className="text-xs text-gray-500 mb-6">Real-Time WebSockets Streaming (FFmpeg + OD + Team + Re-ID + Tracker)</p>
           
           <input
             type="file"
@@ -234,10 +294,9 @@ export default function BackendTrackerTest() {
       ) : (
         <div className="flex flex-col xl:flex-row gap-6 items-start">
 
-          {/* Layout Wrapper for Video */}
+          {/* Video Container */}
           <div className="w-full xl:w-1/2 flex flex-col gap-4">
 
-            {/* Morphs from a standard container into a fixed fullscreen modal without unmounting */}
             <div className={isFullscreen
               ? "fixed inset-0 z-[100] bg-black/95 flex items-center justify-center p-6"
               : "relative rounded-lg overflow-hidden border border-gray-200 shadow-sm bg-black flex items-center justify-center min-h-[300px]"
@@ -245,29 +304,24 @@ export default function BackendTrackerTest() {
 
               <div className={`relative inline-block ${isFullscreen ? 'w-auto max-w-full max-h-full' : 'w-full'}`}>
 
-                {/* Visual Video Player */}
                 <video
                   ref={visualVideoRef}
                   src={videoUrl}
                   className={`block ${isFullscreen ? 'max-h-[90vh] w-auto' : 'w-full h-auto'}`}
-                  controls={status === "done"}
+                  controls={trackedFrames.length > 0}
                   controlsList="nofullscreen"
                   onPlay={() => {
-                    if (status === "done") {
-                      if (animationRef.current) cancelAnimationFrame(animationRef.current);
-                      animationRef.current = requestAnimationFrame(drawBoxesForCurrentTime);
-                    }
+                    if (animationRef.current) cancelAnimationFrame(animationRef.current);
+                    animationRef.current = requestAnimationFrame(drawBoxesForCurrentTime);
                   }}
                 />
 
-                {/* Transparent Canvas Overlay */}
                 <canvas
                   ref={canvasRef}
                   className="absolute top-0 left-0 w-full h-full pointer-events-none"
                 />
 
-                {/* Custom Expand / Close Button */}
-                {status === "done" && (
+                {trackedFrames.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setIsFullscreen(!isFullscreen)}
@@ -286,7 +340,6 @@ export default function BackendTrackerTest() {
               </div>
             </div>
 
-            {/* Buttons show only when NOT in fullscreen */}
             {!isFullscreen && (
               <>
                 <div className="flex gap-2">
@@ -299,7 +352,7 @@ export default function BackendTrackerTest() {
                     disabled={status === "processing"}
                     className="flex-1 bg-indigo-600 hover:bg-indigo-700 border-indigo-700 text-white"
                   >
-                    {status === "processing" ? 'Processing...' : 'Run Pipeline'}
+                    {status === "processing" ? 'Streaming...' : 'Run Socket Pipeline'}
                   </Button>
                 </div>
 
@@ -312,14 +365,14 @@ export default function BackendTrackerTest() {
             )}
           </div>
 
-          {/* Status & Results Area */}
+          {/* Real-time Status & Console Output */}
           <div className="w-full xl:w-1/2">
             <div className="bg-gray-900 rounded-lg p-4 flex flex-col h-[400px]">
               <div className="flex justify-between items-center mb-2 pb-2 border-b border-gray-700 shrink-0">
-                <span className="text-xs font-mono text-gray-400">Backend Orchestrator Status</span>
-                {status === "done" && (
+                <span className="text-xs font-mono text-gray-400">WebSocket Live Stream Console</span>
+                {trackedFrames.length > 0 && (
                   <span className="text-xs font-mono text-green-400">
-                    Tracked {trackedFrames.length} Frames {processingTime && `• ${processingTime}s`}
+                    Streamed {trackedFrames.length} Frames {processingTime && `• ${processingTime}s`}
                   </span>
                 )}
               </div>
@@ -327,29 +380,41 @@ export default function BackendTrackerTest() {
               <div className="flex-1 overflow-y-auto relative custom-scrollbar flex flex-col justify-center items-center p-6 text-center">
 
                 {status === "idle" && (
-                  <span className="text-gray-600 font-mono text-sm">Click 'Run Pipeline' to start processing</span>
+                  <span className="text-gray-600 font-mono text-sm">Click 'Run Socket Pipeline' to start streaming</span>
                 )}
 
                 {status === "processing" && (
-                  <div className="flex flex-col items-center gap-4">
+                  <div className="flex flex-col items-center gap-4 w-full">
                     <div className="w-8 h-8 border-4 border-gray-600 border-t-indigo-500 rounded-full animate-spin"></div>
                     <span className="text-indigo-400 font-mono text-sm font-semibold">{progressMsg}</span>
-                    <span className="text-gray-500 font-mono text-xs max-w-xs mt-2">
-                      Please do not close this tab. Waiting for backend orchestrator response.
+                    <span className="text-gray-500 font-mono text-xs max-w-xs mt-1">
+                      Frames are being streamed sequentially over Socket.IO.
                     </span>
+
+                    {/* Real-time frame counter visualization */}
+                    {trackedFrames.length > 0 && (
+                      <div className="bg-black/50 p-3 rounded-md w-full text-left overflow-y-auto custom-scrollbar max-h-[150px] mt-2">
+                        <p className="text-[11px] font-mono text-indigo-300">
+                          Latest Received Frame: #{trackedFrames[trackedFrames.length - 1]?.frame_number}
+                        </p>
+                        <pre className="text-[10px] font-mono text-gray-400 whitespace-pre-wrap break-words mt-1">
+                          {formatSampleJson(trackedFrames[trackedFrames.length - 1])}
+                        </pre>
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {status === "done" && (
-                  <div className="flex flex-col items-center gap-3 w-full h-full justify-start mt-4">
-                    <div className="w-12 h-12 bg-green-500/20 text-green-400 rounded-full flex items-center justify-center mb-2">
-                      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7"></path></svg>
+                  <div className="flex flex-col items-center gap-3 w-full h-full justify-start mt-2">
+                    <div className="w-10 h-10 bg-green-500/20 text-green-400 rounded-full flex items-center justify-center">
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7"></path></svg>
                     </div>
-                    <h3 className="text-green-400 font-bold text-lg">Tracking Completed</h3>
-                    <p className="text-gray-400 text-sm mb-4">Play the video to see synchronized bounding boxes and Re-ID tracking IDs.</p>
+                    <h3 className="text-green-400 font-bold text-base">Streaming Completed</h3>
+                    <p className="text-gray-400 text-xs">Play the video to review live bounding boxes and team assignments.</p>
 
                     <div className="bg-black/50 p-4 rounded-md w-full text-left overflow-y-auto custom-scrollbar max-h-[200px]">
-                      <p className="text-xs text-gray-500 mb-2 sticky top-0">Sample Frame Data (Frame 1):</p>
+                      <p className="text-xs text-gray-500 mb-2 sticky top-0">Sample Frame (Frame 1):</p>
                       <pre className="text-[10px] font-mono text-gray-300 whitespace-pre-wrap break-words">
                         {formatSampleJson(trackedFrames[0])}
                       </pre>

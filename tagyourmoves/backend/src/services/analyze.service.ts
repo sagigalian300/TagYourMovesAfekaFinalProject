@@ -78,7 +78,7 @@ async function processFrameStateless(
   wasPreviousFrameOccluded: boolean,
   teamAssignmentInterval: number,
 ): Promise<{ enrichedFrame: Frame; isOccluded: boolean }> {
-  // 1. Run object detection
+  // 1. Run object detection (and recieve: ball, players, referees, rim) 
   let currentFrame = await detectObjectsInFrame(extractedFrame);
 
   // 2. Determine occlusion risk and missing team criteria
@@ -87,10 +87,12 @@ async function processFrameStateless(
     (p) => p.team === null || p.team === undefined,
   );
 
-  // 3. Interval check: Every [X] frames
-  const isIntervalFrame = extractedFrame.frameNumber % 10 === 0;
+  // 3. Dynamic interval check using validated HTTP parameter
+  const isIntervalFrame =
+    teamAssignmentInterval > 0 &&
+    extractedFrame.frameNumber % teamAssignmentInterval === 0;
 
-  // Trigger Team Assignment on first frame, interval (every 10 frames), occlusion event, or missing team data
+  // Trigger Team Assignment on first frame, interval, occlusion event, or missing team data
   const shouldRunTeamAssignment =
     isFirstFrame ||
     isIntervalFrame ||
@@ -115,25 +117,31 @@ async function processFrameStateless(
 }
 
 /**
- * Orchestrates the end-to-end analysis pipeline for an uploaded video file.
- * Guarantees removal of temporary disk files and remote tracker session state
- * regardless of whether processing succeeds or fails.
+ * Orchestrates the end-to-end analysis pipeline in a streaming fashion.
+ * Emits each tracked frame immediately via a callback to ensure O(1) memory footprint.
+ * Guarantees removal of temporary disk files and remote tracker session state.
  *
  * @param videoPath Absolute filesystem path to the uploaded video file.
  * @param fps Target frame rate at which to sample and analyze the video.
- * @return A promise resolving to the complete video analysis result.
+ * @param teamAssignmentInterval Frame interval for periodic team assignment.
+ * @param onFrameProcessed Callback invoked sequentially for each fully tracked frame.
+ * @return A promise resolving to the session ID and total frame count upon completion.
  * @throws Error if frame extraction yields no frames or any downstream service fails.
  */
-export async function analyzeVideo(
+export async function analyzeVideoStreaming(
   videoPath: string,
   fps: number,
   teamAssignmentInterval: number = 0,
-): Promise<VideoAnalysisResponse> {
-
-  // if user didnt give teamAssignmentInterval then call the MS every each frame.
-  if(teamAssignmentInterval == 0){
+  onFrameProcessed: (frame: Frame) => Promise<void> | void,
+  signal?: AbortSignal,
+): Promise<{ sessionId: string; totalFrames: number }> {
+  if (teamAssignmentInterval === 0) {
     teamAssignmentInterval = 1;
-    logger.warn("Service", "User didn't provide teamAssignmentInterval, automatically TeamAssignment MS will run on every frame", {teamAssignmentInterval: teamAssignmentInterval});
+    logger.warn(
+      'Service',
+      "User didn't provide teamAssignmentInterval, automatically running TeamAssignment on every frame",
+      { teamAssignmentInterval },
+    );
   }
 
   const sessionId = randomUUID();
@@ -150,16 +158,20 @@ export async function analyzeVideo(
     // Sort extracted frames chronologically before processing
     extractedFrames.sort((a, b) => a.frameNumber - b.frameNumber);
 
-    const enrichedFrames: Frame[] = [];
     let wasPreviousFrameOccluded = false;
+    logger.info('Service', `Starting pipeline execution for session ${sessionId}`);
 
-    logger.info("Service", "Starting to process frames");
-
-    // Process frames in batches/sequences ensuring state tracking for occlusion triggers
+    // Process frames in concurrency-bounded batches
     for (let i = 0; i < extractedFrames.length; i += config.pipeline.concurrencyLimit) {
+      if (signal?.aborted) {
+        logger.warn('Service', `Pipeline aborted mid-execution for session ${sessionId}`);
+        break; 
+      }
+
       const batch = extractedFrames.slice(i, i + config.pipeline.concurrencyLimit);
 
-      const results = await Promise.all(
+      // 1. Parallel stateless inference within the batch
+      const batchResults = await Promise.all(
         batch.map((extractedFrame) =>
           limit(async () => {
             const isFirstFrame = extractedFrame.frameNumber === 0;
@@ -173,33 +185,29 @@ export async function analyzeVideo(
         ),
       );
 
-      for (const res of results) {
-        enrichedFrames.push(res.enrichedFrame);
+      // 2. Sequential stateful tracking and immediate frame stream dispatch
+      for (const res of batchResults) {
+        const trackedFrame = await trackFrame(sessionId, res.enrichedFrame);
+
+        // Stream frame out immediately without building a giant array in memory
+        await onFrameProcessed(trackedFrame);
+
         wasPreviousFrameOccluded = res.isOccluded;
       }
     }
 
-    logger.info("Service", "Starting to track");
-
-    // Run sequential stateful tracking engine
-    const trackedFrames: Frame[] = [];
-    for (const frame of enrichedFrames) {
-      const trackedFrame = await trackFrame(sessionId, frame);
-      trackedFrames.push(trackedFrame);
-    }
+    logger.info('Service', `Pipeline execution completed for session ${sessionId}`);
 
     return {
-      session_id: sessionId,
-      fps,
-      total_frames: trackedFrames.length,
-      trackedFrames,
+      sessionId,
+      totalFrames: extractedFrames.length,
     };
   } finally {
     await Promise.allSettled([
       cleanupSessionFiles(sessionDir, videoPath),
       deleteTrackerSession(sessionId).catch((err: unknown) => {
         logger.warn(
-          "Service",
+          'Service',
           `[Orchestrator] Failed to delete tracker session ${sessionId}:`,
           err,
         );

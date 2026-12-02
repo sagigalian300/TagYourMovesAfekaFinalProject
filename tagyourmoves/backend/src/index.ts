@@ -1,16 +1,23 @@
 /**
  * @fileoverview Application entry point for the Tag Your Moves orchestrator
- * server. Configures Express middlewares, mounts API routes, and starts the
- * HTTP listener.
+ * server. Configures Express middlewares, mounts API routes, initializes the
+ * Socket.IO manager for real-time WebSocket communication, and starts the HTTP listener.
  */
 
 import cors from 'cors';
 import express, { Request, Response } from 'express';
+import { createServer } from 'http';
 import { config } from './config';
 import { errorHandler } from './middlewares/error.middleware';
 import { analyzeRouter } from './routes/analyze.routes';
+import { initializeSocketManager } from './sockets/socket.manager';
+import { logger } from './utils/logger';
 
 const app = express();
+const httpServer = createServer(app);
+
+// Initialize Socket.IO engine attached to the HTTP server
+initializeSocketManager(httpServer);
 
 app.use(cors());
 app.use(express.json());
@@ -27,10 +34,11 @@ app.use('/api/analyze', analyzeRouter);
 
 app.use(errorHandler);
 
-app.listen(config.port, () => {
-  console.log(`[Backend] Listening on port ${config.port}`);
-  console.log(`[Backend] Detection service: ${config.services.detectionUrl}`);
-  console.log(`[Backend] Signature service: ${config.services.signatureUrl}`);
-  console.log(`[Backend] Tracker service:   ${config.services.trackerUrl}`);
-  console.log(`[Backend] TeamAssignment service:   ${config.services.teamAssignmentUrl}`);
+httpServer.listen(config.port, () => {
+  logger.info('Backend', `Listening on port ${config.port}`);
+  logger.info('Backend', `using concurrency limit of ${config.pipeline.concurrencyLimit}`);
+  logger.info('Backend', `Detection service:        ${config.services.detectionUrl}`);
+  logger.info('Backend', `Signature service:        ${config.services.signatureUrl}`);
+  logger.info('Backend', `Tracker service:          ${config.services.trackerUrl}`);
+  logger.info('Backend', `TeamAssignment service:   ${config.services.teamAssignmentUrl}`);
 });

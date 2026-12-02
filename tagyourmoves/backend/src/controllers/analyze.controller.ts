@@ -1,61 +1,27 @@
 /**
- * @fileoverview HTTP controller handling video analysis requests.
- * Validates incoming upload metadata and extraction parameters, delegates
- * processing to the analysis service, and formats the HTTP response.
+ * @fileoverview HTTP controller handling legacy or batch video analysis requests.
+ * Validates incoming upload metadata and extraction parameters using shared validators,
+ * delegates processing to the analysis service, and formats the HTTP response.
  */
 
 import { NextFunction, Request, Response } from 'express';
 import { promises as fs } from 'fs';
-import { config } from '../config';
 import { HttpError } from '../middlewares/error.middleware';
-import { analyzeVideo } from '../services/analyze.service';
+import { analyzeVideoStreaming } from '../services/analyze.service';
+import { Frame } from '../types';
 import { logger } from '../utils/logger';
+import {
+  parseTargetFps,
+  parseTeamAssignmentInterval,
+} from '../utils/validators';
 
 /**
- * Parses and validates the requested extraction frame rate from the request.
+ * Handles `POST /api/analyze/video` requests over standard HTTP.
+ * Extracts uploaded video file parameters, runs the streaming pipeline,
+ * and collects tracked frames to return a final JSON payload.
  *
- * @param rawFps Raw FPS value provided in the request body or query string.
- * @return A validated integer frame rate within configured bounds.
- * @throws HttpError if the provided FPS value is not a valid positive integer or exceeds maxFps.
- */
-function parseTargetFps(rawFps: unknown): number {
-  if (rawFps === undefined || rawFps === null || rawFps === '') {
-    return config.pipeline.defaultFps;
-  }
-
-  const parsed = Number(rawFps);
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > config.pipeline.maxFps) {
-    throw new HttpError(
-      400,
-      `Invalid 'fps' parameter. Expected an integer between 1 and ${config.pipeline.maxFps}.`,
-    );
-  }
-
-  return parsed;
-}
-
-/**
- * Parses and validates the team assignment interval from the request.
- *
- * @param rawInterval Raw interval value provided in the request body or query string.
- * @return A validated integer frame interval within configured bounds.
- * @throws HttpError if the provided value is not a valid positive integer.
- */
-function parseTeamAssignmentInterval(rawInterval: unknown): number {
-  if (rawInterval === undefined || rawInterval === null || rawInterval === '') {
-    return 0;
-  }
-
-  return Number(rawInterval);
-}
-
-/**
- * Handles `POST /api/analyze/video` requests.
- * Extracts the uploaded video file and target FPS, runs the orchestration pipeline,
- * and returns the tracked frames payload.
- *
- * @param req Express request containing the uploaded `video` file and optional `fps`.
- * @param res Express response used to return the `VideoAnalysisResponse` JSON.
+ * @param req Express request containing the uploaded `video` file and parameters.
+ * @param res Express response returning the full analysis JSON.
  * @param next Express next function forwarding errors to the centralized handler.
  */
 export async function handleAnalyzeVideo(
@@ -65,7 +31,10 @@ export async function handleAnalyzeVideo(
 ): Promise<void> {
   try {
     if (!req.file) {
-      throw new HttpError(400, "Missing video file. Upload a file under the 'video' field.");
+      throw new HttpError(
+        400,
+        "Missing video file. Upload a file under the 'video' field.",
+      );
     }
 
     let fps: number;
@@ -79,13 +48,32 @@ export async function handleAnalyzeVideo(
 
     const teamAssignmentInterval = parseTeamAssignmentInterval(
       req.body.teamAssignmentInterval ??
-      req.query.teamAssignmentInterval
+        req.body.team_assignment_interval ??
+        req.query.teamAssignmentInterval,
     );
 
-    logger.info("Controller", "got request to analyze video with ", {fps: fps, teamAssignmentInterval: teamAssignmentInterval})
-    
-    const result = await analyzeVideo(req.file.path, fps, teamAssignmentInterval);
-    res.status(200).json(result);
+    logger.info('Controller', 'Received request to analyze video', {
+      fps,
+      teamAssignmentInterval,
+    });
+
+    const trackedFrames: Frame[] = [];
+
+    const result = await analyzeVideoStreaming(
+      req.file.path,
+      fps,
+      teamAssignmentInterval,
+      (trackedFrame: Frame) => {
+        trackedFrames.push(trackedFrame);
+      },
+    );
+
+    res.status(200).json({
+      session_id: result.sessionId,
+      fps,
+      total_frames: result.totalFrames,
+      trackedFrames,
+    });
   } catch (err) {
     next(err);
   }
