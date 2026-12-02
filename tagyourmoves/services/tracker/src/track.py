@@ -4,7 +4,7 @@ from filterpy.kalman import KalmanFilter
 
 
 class Track:
-    """Represents a single object track utilizing a Kalman Filter and Re-ID signature.
+    """Represents a single object track utilizing a Kalman Filter, Re-ID signature, and Team constraint.
 
     The state space is defined as [u, v, s, r, u_dot, v_dot, s_dot], where:
     - (u, v) is the center of the bounding box.
@@ -16,6 +16,7 @@ class Track:
         track_id (int): Unique identifier assigned to the tracked object.
         kf (KalmanFilter): The Kalman Filter instance managing the kinematic state.
         signature (Optional[np.ndarray]): L2-normalized EMA appearance embedding.
+        team (Optional[int]): Assigned team identifier (1 for team 1, 2 for team 2, or None).
         time_since_update (int): Consecutive frames without a matched detection.
         hits (int): Total frames where this track was matched with a detection.
         hit_streak (int): Consecutive frames this track has been matched.
@@ -26,21 +27,25 @@ class Track:
         self,
         bbox: list,
         track_id: int,
-        signature: Optional[List[float]] = None
+        signature: Optional[List[float]] = None,
+        team: Optional[int] = None
     ):
-        """Initializes the Track instance with an initial bounding box and optional signature.
+        """Initializes the Track instance with an initial bounding box, signature, and team.
 
         Args:
             bbox (list): Initial bounding box in [x1, y1, x2, y2] format.
             track_id (int): Unique tracking ID assigned to this object.
             signature (Optional[List[float]], optional): Initial L2-normalized Re-ID
                 embedding vector. Defaults to None.
+            team (Optional[int], optional): Team identifier assigned to the track.
+                Defaults to None.
         """
         self.track_id: int = track_id
         self.time_since_update: int = 0
         self.hits: int = 1
         self.hit_streak: int = 1
         self.age: int = 1
+        self.team: Optional[int] = team
         self.signature: Optional[np.ndarray] = (
             np.asarray(signature, dtype=np.float32) if signature is not None else None
         )
@@ -102,14 +107,16 @@ class Track:
         self,
         bbox: list,
         signature: Optional[List[float]] = None,
+        team: Optional[int] = None,
         ema_alpha: float = 0.9
     ) -> None:
-        """Updates the kinematic state and smooths the appearance signature via EMA.
+        """Updates kinematic state, appearance signature via EMA, and team identifier.
 
         Args:
             bbox (list): Matched bounding box in [x1, y1, x2, y2] format.
             signature (Optional[List[float]], optional): New L2-normalized Re-ID
                 embedding vector. Defaults to None.
+            team (Optional[int], optional): Assigned team identifier. Defaults to None.
             ema_alpha (float, optional): Smoothing factor for exponential moving
                 average (higher retains more history). Defaults to 0.9.
         """
@@ -117,6 +124,9 @@ class Track:
         self.hits += 1
         self.hit_streak += 1
         self.kf.update(self._convert_bbox_to_z(bbox))
+
+        if team is not None:
+            self.team = team
 
         if signature is not None:
             new_sig = np.asarray(signature, dtype=np.float32)

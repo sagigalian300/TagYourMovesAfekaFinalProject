@@ -5,7 +5,8 @@ import Button from '@/components/ui/Button';
 
 // Backend Orchestrator Endpoint
 const ANALYZE_VIDEO_URL = 'http://localhost:3005/api/analyze/video';
-const EXTRACTION_FPS = 25;
+const EXTRACTION_FPS = 6;
+const TEAM_ASSIGNMENT_INTERVAL = 6;
 
 // Helper to keep sample JSON readable by collapsing 512-dim signature arrays
 const formatSampleJson = (frame) => {
@@ -90,7 +91,8 @@ export default function BackendTrackerTest() {
       const formData = new FormData();
       formData.append('video', file);
       formData.append('fps', EXTRACTION_FPS.toString());
-
+      formData.append('teamAssignmentInterval', TEAM_ASSIGNMENT_INTERVAL.toString());
+      
       // Do not set Content-Type manually so the browser attaches the multipart boundary
       const response = await fetch(ANALYZE_VIDEO_URL, {
         method: 'POST',
@@ -217,7 +219,7 @@ export default function BackendTrackerTest() {
           </div>
           <p className="text-sm font-medium text-gray-700 mb-1">Upload a short video for Backend Orchestrator Testing</p>
           <p className="text-xs text-gray-500 mb-6">MP4, WebM up to 20MB (Server-side FFmpeg + OD + Re-ID + Tracker)</p>
-
+          
           <input
             type="file"
             ref={fileInputRef}

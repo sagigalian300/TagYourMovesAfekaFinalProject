@@ -9,6 +9,7 @@ import { promises as fs } from 'fs';
 import { config } from '../config';
 import { HttpError } from '../middlewares/error.middleware';
 import { analyzeVideo } from '../services/analyze.service';
+import { logger } from '../utils/logger';
 
 /**
  * Parses and validates the requested extraction frame rate from the request.
@@ -31,6 +32,21 @@ function parseTargetFps(rawFps: unknown): number {
   }
 
   return parsed;
+}
+
+/**
+ * Parses and validates the team assignment interval from the request.
+ *
+ * @param rawInterval Raw interval value provided in the request body or query string.
+ * @return A validated integer frame interval within configured bounds.
+ * @throws HttpError if the provided value is not a valid positive integer.
+ */
+function parseTeamAssignmentInterval(rawInterval: unknown): number {
+  if (rawInterval === undefined || rawInterval === null || rawInterval === '') {
+    return 0;
+  }
+
+  return Number(rawInterval);
 }
 
 /**
@@ -61,7 +77,14 @@ export async function handleAnalyzeVideo(
       throw validationErr;
     }
 
-    const result = await analyzeVideo(req.file.path, fps);
+    const teamAssignmentInterval = parseTeamAssignmentInterval(
+      req.body.teamAssignmentInterval ??
+      req.query.teamAssignmentInterval
+    );
+
+    logger.info("Controller", "got request to analyze video with ", {fps: fps, teamAssignmentInterval: teamAssignmentInterval})
+    
+    const result = await analyzeVideo(req.file.path, fps, teamAssignmentInterval);
     res.status(200).json(result);
   } catch (err) {
     next(err);

@@ -21,7 +21,7 @@ from src.team_clustering import assign_teams_to_players
 from src.debug_visualizer import save_debug_frame
 
 # Global flag: if True segmentation results will be saved as an image for debug
-DEBUG_MODE = True
+DEBUG_MODE = False
 
 # Global dictionary to hold the AI model in memory while the server runs
 shared_resources = {}

@@ -28,8 +28,9 @@ app.use('/api/analyze', analyzeRouter);
 app.use(errorHandler);
 
 app.listen(config.port, () => {
-  console.log(`[Orchestrator] Listening on port ${config.port}`);
-  console.log(`[Orchestrator] Detection service: ${config.services.detectionUrl}`);
-  console.log(`[Orchestrator] Signature service: ${config.services.signatureUrl}`);
-  console.log(`[Orchestrator] Tracker service:   ${config.services.trackerUrl}`);
+  console.log(`[Backend] Listening on port ${config.port}`);
+  console.log(`[Backend] Detection service: ${config.services.detectionUrl}`);
+  console.log(`[Backend] Signature service: ${config.services.signatureUrl}`);
+  console.log(`[Backend] Tracker service:   ${config.services.trackerUrl}`);
+  console.log(`[Backend] TeamAssignment service:   ${config.services.teamAssignmentUrl}`);
 });

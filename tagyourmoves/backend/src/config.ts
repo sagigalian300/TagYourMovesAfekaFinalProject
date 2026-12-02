@@ -30,8 +30,9 @@ export const config = {
   /** Base URLs for downstream Python FastAPI microservices. */
   services: {
     detectionUrl: process.env.DETECTION_SERVICE_URL || 'http://localhost:8001',
-    signatureUrl: process.env.SIGNATURE_SERVICE_URL || 'http://localhost:8002',
-    trackerUrl: process.env.TRACKER_SERVICE_URL || 'http://localhost:8003',
+    signatureUrl: process.env.SIGNATURE_SERVICE_URL || 'http://localhost:8004',
+    trackerUrl: process.env.TRACKER_SERVICE_URL || 'http://localhost:8002',
+    teamAssignmentUrl: process.env.TEAM_ASSIGNMENT_SERVICE_URL || 'http://localhost:8000',
   },
 
   /** Execution constraints for frame extraction and microservice requests. */

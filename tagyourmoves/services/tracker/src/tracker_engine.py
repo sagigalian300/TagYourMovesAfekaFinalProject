@@ -4,6 +4,7 @@ from scipy.optimize import linear_sum_assignment
 from contract.frame.Frame import Frame
 from src.track import Track
 
+
 def is_box_crowded(
     target_idx: int,
     det_boxes: list,
@@ -29,6 +30,7 @@ def is_box_crowded(
         if calculate_iou(target_box, other_box) > iou_threshold:
             return True
     return False
+
 
 def calculate_iou(box_a: list, box_b: list) -> float:
     """Computes the Intersection over Union (IoU) metric between two bounding boxes.
@@ -89,7 +91,7 @@ def calculate_cosine_distance(sig_a: np.ndarray, sig_b: np.ndarray) -> float:
 
 
 class TrackerEngine:
-    """Core tracking engine combining SORT, Rim-based CMC, and Re-ID signatures.
+    """Core tracking engine combining SORT, Rim-based CMC, Re-ID signatures, and Team Constraints.
 
     Attributes:
         active_tracks (list[Track]): Currently active tracked objects.
@@ -104,17 +106,17 @@ class TrackerEngine:
         self.active_tracks: list[Track] = []
         self.next_id: int = 1
         self.max_cost_threshold: float = 0.85
-        self.max_age: int = 30
+        self.max_age: int = 200
         self.prev_rim_center: Optional[tuple] = None
 
     def update(self, frame: Frame) -> Frame:
-        """Processes a new frame using CMC, Kalman prediction, and hybrid matching.
+        """Processes a new frame using CMC, Kalman prediction, hybrid matching, and team constraints.
 
         Args:
-            frame (Frame): Incoming frame containing player detections and optional signatures.
+            frame (Frame): Incoming frame containing player detections, signatures, and optional teams.
 
         Returns:
-            Frame: Updated frame with tracking IDs assigned to players.
+            Frame: Updated frame with tracking IDs and persistent team identifiers assigned.
         """
         detections = frame.players
         det_boxes = [[p.x1, p.y1, p.x2, p.y2] for p in detections]
@@ -122,6 +124,7 @@ class TrackerEngine:
             np.asarray(p.signature, dtype=np.float32) if getattr(p, "signature", None) is not None else None
             for p in detections
         ]
+        det_teams = [getattr(p, "team", None) for p in detections]
 
         # 1. Camera Motion Compensation (CMC) using Rim as an anchor
         current_rim_center = None
@@ -155,19 +158,24 @@ class TrackerEngine:
             self._cleanup_stale_tracks()
             return frame
 
-        # 3. Construct Hybrid Cost Matrix (IoU + Euclidean Distance + Cosine Distance)
+        # 3. Construct Hybrid Cost Matrix (IoU + Euclidean + Cosine + Team Hard Constraint)
         cost_matrix = np.zeros((len(predicted_boxes), len(det_boxes)), dtype=np.float32)
         for t, (track, pred_box) in enumerate(zip(self.active_tracks, predicted_boxes)):
-            for d, (det_box, det_sig) in enumerate(zip(det_boxes, det_sigs)):
+            for d, (det_box, det_sig, det_team) in enumerate(zip(det_boxes, det_sigs, det_teams)):
+                
+                # Soft Penalty instead of Hard Constraint (1000.0)
+                team_penalty = 0.0
+                if track.team is not None and det_team is not None and track.team != det_team:
+                    team_penalty = 0.25
+
                 iou_cost = 1.0 - calculate_iou(pred_box, det_box)
-                dist = calculate_center_distance(pred_box, det_box)
-                norm_dist = min(dist / 400.0, 1.0)
 
                 if track.signature is not None and det_sig is not None:
                     cos_cost = calculate_cosine_distance(track.signature, det_sig)
-                    cost = 0.35 * iou_cost + 0.35 * norm_dist + 0.30 * cos_cost
+                    # 50% iou + 50% visual signature + soft team penalty
+                    cost = 0.50 * iou_cost + 0.50 * cos_cost + team_penalty
                 else:
-                    cost = 0.50 * iou_cost + 0.50 * norm_dist
+                    cost = iou_cost + team_penalty
 
                 cost_matrix[t, d] = cost
 
@@ -186,8 +194,19 @@ class TrackerEngine:
                 else:
                     det_signature = getattr(detections[d_idx], "signature", None)
 
-                self.active_tracks[t_idx].update(det_boxes[d_idx], signature=det_signature)
+                det_team = det_teams[d_idx]
+
+                self.active_tracks[t_idx].update(
+                    det_boxes[d_idx],
+                    signature=det_signature,
+                    team=det_team
+                )
+                
                 detections[d_idx].tracking_id = self.active_tracks[t_idx].track_id
+                
+                # Assign existing track team if current detection team is unpopulated
+                if detections[d_idx].team is None:
+                    detections[d_idx].team = self.active_tracks[t_idx].team
 
                 unmatched_detections.discard(d_idx)
                 matched_track_indices.add(t_idx)
@@ -219,8 +238,9 @@ class TrackerEngine:
                 if is_box_crowded(d_idx, det_boxes)
                 else getattr(player, "signature", None)
             )
+            team = getattr(player, "team", None)
 
-            new_track = Track(bbox, self.next_id, signature=signature)
+            new_track = Track(bbox, self.next_id, signature=signature, team=team)
             self.active_tracks.append(new_track)
 
             player.tracking_id = self.next_id
