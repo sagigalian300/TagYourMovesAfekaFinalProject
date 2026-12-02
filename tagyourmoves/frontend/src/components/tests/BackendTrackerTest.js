@@ -33,6 +33,7 @@ export default function BackendTrackerTest() {
   const [status, setStatus] = useState("idle"); // idle, processing, done, error
   const [progressMsg, setProgressMsg] = useState("");
   const [trackedFrames, setTrackedFrames] = useState([]);
+  const [totalFrames, setTotalFrames] = useState(0);
   const [processingTime, setProcessingTime] = useState(null);
   const [error, setError] = useState(null);
 
@@ -49,7 +50,6 @@ export default function BackendTrackerTest() {
 
   // --- Socket.IO Lifecycle Management ---
   useEffect(() => {
-    // Initialize persistent WebSocket connection
     socketRef.current = io(SOCKET_SERVER_URL, {
       transports: ['websocket'],
       autoConnect: true,
@@ -95,6 +95,7 @@ export default function BackendTrackerTest() {
     setFile(selectedFile);
     setVideoUrl(URL.createObjectURL(selectedFile));
     setTrackedFrames([]);
+    setTotalFrames(0);
     setProcessingTime(null);
     setStatus("idle");
     setError(null);
@@ -104,6 +105,11 @@ export default function BackendTrackerTest() {
   // --- Core Socket Pipeline Execution ---
   const handleRunPipeline = async () => {
     if (!file || !socketRef.current) return;
+
+    // Calculate estimated total frames directly from video duration
+    const videoDuration = visualVideoRef.current?.duration || 0;
+    const estimatedFrames = Math.floor(videoDuration * EXTRACTION_FPS);
+    setTotalFrames(estimatedFrames);
 
     setStatus("processing");
     setProgressMsg("Uploading video file to server...");
@@ -140,7 +146,8 @@ export default function BackendTrackerTest() {
       socketRef.current.on('frame_processed', (incomingFrame) => {
         setTrackedFrames((prevFrames) => {
           const updated = [...prevFrames, incomingFrame];
-          setProgressMsg(`Received ${updated.length} frames live from server...`);
+          const totalStr = estimatedFrames > 0 ? `/ ${estimatedFrames}` : '';
+          setProgressMsg(`Processed ${updated.length} ${totalStr} frames live...`);
           return updated;
         });
       });
@@ -157,7 +164,7 @@ export default function BackendTrackerTest() {
         setStatus("error");
       });
 
-      // Step 3: Emit start_analysis with the server-side absolute videoPath
+      // Step 3: Emit start_analysis with server-side videoPath
       socketRef.current.emit(
         'start_analysis',
         {
@@ -182,6 +189,7 @@ export default function BackendTrackerTest() {
     setFile(null);
     setVideoUrl(null);
     setTrackedFrames([]);
+    setTotalFrames(0);
     setProcessingTime(null);
     setStatus("idle");
     setError(null);
@@ -221,6 +229,23 @@ export default function BackendTrackerTest() {
     if (minDiff > (1000 / EXTRACTION_FPS) * 1.5) {
       animationRef.current = requestAnimationFrame(drawBoxesForCurrentTime);
       return;
+    }
+
+    // Check if Team Assignment was executed on this frame (Modulo check)
+    const isTeamAssignmentFrame =
+      TEAM_ASSIGNMENT_INTERVAL > 0 &&
+      closestFrame.frame_number !== undefined &&
+      closestFrame.frame_number % TEAM_ASSIGNMENT_INTERVAL === 0;
+
+    // Draw Team Assignment indicator badge at top-left of canvas
+    if (isTeamAssignmentFrame) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(234, 179, 8, 0.9)'; // Yellow
+      ctx.fillRect(15, 15, 230, 32);
+      ctx.fillStyle = '#000000';
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText(`⚡ TEAM RE-CLUSTERED (#${closestFrame.frame_number})`, 25, 36);
+      ctx.restore();
     }
 
     // Draw Players with Tracking IDs & Team Colors
@@ -372,7 +397,7 @@ export default function BackendTrackerTest() {
                 <span className="text-xs font-mono text-gray-400">WebSocket Live Stream Console</span>
                 {trackedFrames.length > 0 && (
                   <span className="text-xs font-mono text-green-400">
-                    Streamed {trackedFrames.length} Frames {processingTime && `• ${processingTime}s`}
+                    Streamed {trackedFrames.length} {totalFrames ? `/ ${totalFrames}` : ''} Frames {processingTime && `• ${processingTime}s`}
                   </span>
                 )}
               </div>
@@ -391,12 +416,20 @@ export default function BackendTrackerTest() {
                       Frames are being streamed sequentially over Socket.IO.
                     </span>
 
-                    {/* Real-time frame counter visualization */}
+                    {/* Real-time frame counter visualization with Team Assignment Badge */}
                     {trackedFrames.length > 0 && (
-                      <div className="bg-black/50 p-3 rounded-md w-full text-left overflow-y-auto custom-scrollbar max-h-[150px] mt-2">
-                        <p className="text-[11px] font-mono text-indigo-300">
-                          Latest Received Frame: #{trackedFrames[trackedFrames.length - 1]?.frame_number}
-                        </p>
+                      <div className="bg-black/50 p-3 rounded-md w-full text-left overflow-y-auto custom-scrollbar max-h-[150px] mt-2 border border-gray-800">
+                        <div className="flex justify-between items-center mb-1">
+                          <span className="text-[11px] font-mono text-indigo-300">
+                            Latest Received Frame: #{trackedFrames[trackedFrames.length - 1]?.frame_number}
+                          </span>
+                          {TEAM_ASSIGNMENT_INTERVAL > 0 &&
+                           trackedFrames[trackedFrames.length - 1]?.frame_number % TEAM_ASSIGNMENT_INTERVAL === 0 && (
+                            <span className="text-[10px] bg-yellow-500/20 text-yellow-400 px-2 py-0.5 rounded font-mono border border-yellow-500/30">
+                              Team Assignment Triggered
+                            </span>
+                          )}
+                        </div>
                         <pre className="text-[10px] font-mono text-gray-400 whitespace-pre-wrap break-words mt-1">
                           {formatSampleJson(trackedFrames[trackedFrames.length - 1])}
                         </pre>
