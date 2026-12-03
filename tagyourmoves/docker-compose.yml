@@ -1,0 +1,128 @@
+services:
+  # ------------------------------------------------------
+  # 1. Team Assignment Service
+  # ------------------------------------------------------
+  team-assignment:
+    build:
+      context: ./services/team-assignment
+      dockerfile: Dockerfile
+    image: tagyourmoves-team-assignment:latest
+    container_name: tagyourmoves-team-assignment
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./services/team-assignment:/app
+    environment:
+      - PYTHONPATH=/app
+      - PYTHONUNBUFFERED=1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # ------------------------------------------------------
+  # 2. Object Detection Service
+  # ------------------------------------------------------
+  object-detection:
+    build:
+      context: ./services/object-detection
+      dockerfile: Dockerfile
+    image: tagyourmoves-object-detection:latest
+    container_name: tagyourmoves-object-detection
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./services/object-detection:/app
+    environment:
+      - PYTHONPATH=/app
+      - PYTHONUNBUFFERED=1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # ------------------------------------------------------
+  # 3. Tracker Service
+  # ------------------------------------------------------
+  tracker:
+    build:
+      context: ./services/tracker
+      dockerfile: Dockerfile
+    image: tagyourmoves-tracker:latest
+    container_name: tagyourmoves-tracker
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./services/tracker:/app
+    environment:
+      - PYTHONPATH=/app
+      - PYTHONUNBUFFERED=1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # ------------------------------------------------------
+  # 4. Ball Move Repair Service
+  # ------------------------------------------------------
+  ball-move-repair:
+    build:
+      context: ./services/ball-move-repair
+      dockerfile: Dockerfile
+    image: tagyourmoves-ball-move-repair:latest
+    container_name: tagyourmoves-ball-move-repair
+    ports:
+      - "8003:8003"
+    volumes:
+      - ./services/ball-move-repair:/app
+    environment:
+      - PYTHONPATH=/app
+      - PYTHONUNBUFFERED=1
+
+  # ------------------------------------------------------
+  # 5. Player Signature Service
+  # ------------------------------------------------------
+  player-signature:
+    build:
+      context: ./services/player-signature
+      dockerfile: Dockerfile
+    image: tagyourmoves-player-signature:latest
+    container_name: tagyourmoves-player-signature
+    ports:
+      - "8004:8000"
+    volumes:
+      - ./services/player-signature:/app
+    environment:
+      - PYTHONPATH=/app
+      - PYTHONUNBUFFERED=1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+# detached mode (without locking the terminal)
+  # docker compose up -d --build
+
+# on cpu only:
+  #docker compose up
+
+# stop all MS's:
+  #docker compose down
+
+# For a regular run and build (if GPU exists MS's will connect automatically):
+  # docker compose up --build
+
+# For a regular run (if GPU exists MS's will connect automatically):
+  # docker compose up
