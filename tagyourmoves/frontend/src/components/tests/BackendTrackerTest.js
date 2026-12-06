@@ -4,12 +4,17 @@ import { useState, useRef, useEffect } from 'react';
 import { io } from 'socket.io-client';
 import Button from '@/components/ui/Button';
 
-// Socket.IO Server Host
+// Socket.IO Server Host Configuration
 const SOCKET_SERVER_URL = 'http://localhost:3005';
 const EXTRACTION_FPS = 25;
 const TEAM_ASSIGNMENT_INTERVAL = 25;
 
-// Helper to keep sample JSON readable by collapsing 512-dim signature arrays
+/**
+ * Collapses 512-dim signature arrays for readable JSON previews in console outputs.
+ * 
+ * @param frame Incoming tracked frame object.
+ * @returns Serialized JSON string with collapsed signature vectors.
+ */
 const formatSampleJson = (frame) => {
   if (!frame) return "";
   return JSON.stringify(
@@ -29,7 +34,7 @@ export default function BackendTrackerTest() {
   const [videoUrl, setVideoUrl] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
 
-  // Pipeline States
+  // Pipeline Execution States
   const [status, setStatus] = useState("idle"); // idle, processing, done, error
   const [progressMsg, setProgressMsg] = useState("");
   const [trackedFrames, setTrackedFrames] = useState([]);
@@ -37,10 +42,10 @@ export default function BackendTrackerTest() {
   const [processingTime, setProcessingTime] = useState(null);
   const [error, setError] = useState(null);
 
-  // Fullscreen state
+  // Fullscreen UI State
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Refs
+  // DOM & Execution Refs
   const fileInputRef = useRef(null);
   const visualVideoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -106,7 +111,7 @@ export default function BackendTrackerTest() {
   const handleRunPipeline = async () => {
     if (!file || !socketRef.current) return;
 
-    // Calculate estimated total frames directly from video duration
+    // Estimate total frames using video duration and sampling FPS
     const videoDuration = visualVideoRef.current?.duration || 0;
     const estimatedFrames = Math.floor(videoDuration * EXTRACTION_FPS);
     setTotalFrames(estimatedFrames);
@@ -120,7 +125,7 @@ export default function BackendTrackerTest() {
     startTimeRef.current = performance.now();
 
     try {
-      // Step 1: Upload the file via HTTP to receive the server-assigned videoPath
+      // Step 1: Upload video file via HTTP multipart request
       const formData = new FormData();
       formData.append('video', file);
 
@@ -138,7 +143,7 @@ export default function BackendTrackerTest() {
       const serverVideoPath = uploadData.videoPath;
       setProgressMsg("Video uploaded. Streaming frame analysis over Socket.IO...");
 
-      // Step 2: Setup real-time listeners for frame streaming
+      // Step 2: Register socket listeners for frame updates
       socketRef.current.off('frame_processed');
       socketRef.current.off('analysis_complete');
       socketRef.current.off('analysis_error');
@@ -164,7 +169,7 @@ export default function BackendTrackerTest() {
         setStatus("error");
       });
 
-      // Step 3: Emit start_analysis with server-side videoPath
+      // Step 3: Trigger backend streaming pipeline
       socketRef.current.emit(
         'start_analysis',
         {
@@ -198,7 +203,7 @@ export default function BackendTrackerTest() {
     if (animationRef.current) cancelAnimationFrame(animationRef.current);
   };
 
-  // --- Visualization Synchronization (Video + Canvas) ---
+  // --- Visualization Synchronization (Video + Canvas Overlay) ---
   const drawBoxesForCurrentTime = () => {
     if (!visualVideoRef.current || !canvasRef.current || trackedFrames.length === 0) return;
 
@@ -241,39 +246,96 @@ export default function BackendTrackerTest() {
     if (isTeamAssignmentFrame) {
       ctx.save();
       ctx.fillStyle = 'rgba(234, 179, 8, 0.9)'; // Yellow
-      ctx.fillRect(15, 15, 230, 32);
+      ctx.fillRect(15, 15, 230, 26);
       ctx.fillStyle = '#000000';
-      ctx.font = 'bold 13px monospace';
-      ctx.fillText(`⚡ TEAM RE-CLUSTERED (#${closestFrame.frame_number})`, 25, 36);
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText(`⚡ TEAM RE-CLUSTERED (#${closestFrame.frame_number})`, 22, 32);
       ctx.restore();
     }
 
-    // Draw Players with Tracking IDs & Team Colors
-    ctx.lineWidth = 4;
-    ctx.font = 'bold 24px monospace';
+    // 1. Draw Rims (Green Bounding Boxes)
+    closestFrame.rims?.forEach(rim => {
+      const { x1, y1, x2, y2 } = rim;
+      if (x1 === undefined) return;
 
+      ctx.save();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#10b981'; // Green
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+      ctx.fillStyle = '#10b981';
+      ctx.font = 'bold 10px monospace';
+      ctx.fillText('RIM', x1 + 2, y1 - 4);
+      ctx.restore();
+    });
+
+    // 2. Draw Ball (Original Orange vs Repaired Pink)
+    if (closestFrame.ball) {
+      const { x1, y1, x2, y2, confidence } = closestFrame.ball;
+      if (x1 !== undefined) {
+        const width = x2 - x1;
+        const height = y2 - y1;
+
+        const isRepaired = confidence === 0.0;
+        const ballColor = isRepaired ? '#ec4899' : '#f59e0b'; // Pink for Repaired, Orange for Original
+        const confPercent = isRepaired ? 'Repaired' : `${(confidence * 100).toFixed(0)}%`;
+        const label = `BALL (${confPercent})`;
+
+        ctx.save();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = ballColor;
+        ctx.strokeRect(x1, y1, width, height);
+
+        ctx.font = 'bold 11px monospace';
+        const textWidth = ctx.measureText(label).width;
+        ctx.fillStyle = ballColor;
+        ctx.fillRect(x1, y1 - 18, textWidth + 6, 18);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(label, x1 + 3, y1 - 4);
+        ctx.restore();
+      }
+    }
+
+    // 3. Draw Players with Tracking IDs, Team Colors & Confidence %
     closestFrame.players?.forEach(player => {
-      const { x1, y1, x2, y2, tracking_id, team } = player;
+      const { x1, y1, x2, y2, tracking_id, team, confidence } = player;
       if (x1 === undefined) return;
 
       const width = x2 - x1;
       const height = y2 - y1;
 
-      // Color coding based on team assignment
+      // Color coding based on assigned team
       let boxColor = '#3b82f6'; // Default Blue
       if (team === 1) boxColor = '#ef4444'; // Team 1 Red
       if (team === 2) boxColor = '#10b981'; // Team 2 Green
 
+      const confText = confidence !== undefined ? `${(confidence * 100).toFixed(0)}%` : 'N/A';
+      const label = `ID:${tracking_id ?? '?'} | T:${team ?? '?'} | ${confText}`;
+
+      ctx.save();
+      ctx.lineWidth = 2;
       ctx.strokeStyle = boxColor;
+
+      // Highlight low confidence detections (< 40%) using dashed lines
+      if (confidence !== undefined && confidence < 0.4) {
+        ctx.setLineDash([4, 4]);
+      } else {
+        ctx.setLineDash([]);
+      }
+
       ctx.strokeRect(x1, y1, width, height);
 
-      const label = tracking_id !== null ? `ID: ${tracking_id} | T:${team ?? '?'}` : 'Detecting...';
+      // Render compact label badge above player bounding box
+      ctx.font = 'bold 11px monospace';
       const textWidth = ctx.measureText(label).width;
 
       ctx.fillStyle = boxColor;
-      ctx.fillRect(x1, y1 - 30, textWidth + 10, 30);
-      ctx.fillStyle = 'white';
-      ctx.fillText(label, x1 + 5, y1 - 8);
+      ctx.fillRect(x1, y1 - 20, textWidth + 6, 20);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, x1 + 3, y1 - 5);
+      ctx.restore();
     });
 
     animationRef.current = requestAnimationFrame(drawBoxesForCurrentTime);
@@ -416,12 +478,12 @@ export default function BackendTrackerTest() {
                       Frames are being streamed sequentially over Socket.IO.
                     </span>
 
-                    {/* Real-time frame counter visualization with Team Assignment Badge */}
+                    {/* Real-time frame counter visualization with Team Assignment Badge & Object Stats */}
                     {trackedFrames.length > 0 && (
                       <div className="bg-black/50 p-3 rounded-md w-full text-left overflow-y-auto custom-scrollbar max-h-[150px] mt-2 border border-gray-800">
                         <div className="flex justify-between items-center mb-1">
                           <span className="text-[11px] font-mono text-indigo-300">
-                            Latest Received Frame: #{trackedFrames[trackedFrames.length - 1]?.frame_number}
+                            Frame #{trackedFrames[trackedFrames.length - 1]?.frame_number} | Players: {trackedFrames[trackedFrames.length - 1]?.players?.length || 0}
                           </span>
                           {TEAM_ASSIGNMENT_INTERVAL > 0 &&
                            trackedFrames[trackedFrames.length - 1]?.frame_number % TEAM_ASSIGNMENT_INTERVAL === 0 && (
@@ -444,7 +506,7 @@ export default function BackendTrackerTest() {
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7"></path></svg>
                     </div>
                     <h3 className="text-green-400 font-bold text-base">Streaming Completed</h3>
-                    <p className="text-gray-400 text-xs">Play the video to review live bounding boxes and team assignments.</p>
+                    <p className="text-gray-400 text-xs">Play the video to review live bounding boxes, confidences, and ball repair.</p>
 
                     <div className="bg-black/50 p-4 rounded-md w-full text-left overflow-y-auto custom-scrollbar max-h-[200px]">
                       <p className="text-xs text-gray-500 mb-2 sticky top-0">Sample Frame (Frame 1):</p>

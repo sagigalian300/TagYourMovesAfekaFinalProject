@@ -54,8 +54,8 @@ class ObjectDetector:
         Returns:
             Frame: A Frame object containing the detected ball, players, rims, and referees.
         """
-        # Run inference (conf=0.25 is a standard default, can be adjusted)
-        results = self.model(image, conf=0.25, verbose=False, agnostic_nms=True)
+        # Run inference - iou (boxes with this iou will be counted as the same)
+        results = self.model(image, conf=0.51, iou=0.45, verbose=False, agnostic_nms=True)
 
         best_ball: Optional[Ball] = None
         players: List[Player] = []
