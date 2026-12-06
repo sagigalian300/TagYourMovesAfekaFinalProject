@@ -163,19 +163,35 @@ class TrackerEngine:
         for t, (track, pred_box) in enumerate(zip(self.active_tracks, predicted_boxes)):
             for d, (det_box, det_sig, det_team) in enumerate(zip(det_boxes, det_sigs, det_teams)):
                 
-                # Soft Penalty instead of Hard Constraint (1000.0)
+                # 1. Soft Team Penalty
                 team_penalty = 0.0
                 if track.team is not None and det_team is not None and track.team != det_team:
                     team_penalty = 0.25
 
-                iou_cost = 1.0 - calculate_iou(pred_box, det_box)
+                # 2. Spatial Metrics
+                iou = calculate_iou(pred_box, det_box)
+                iou_cost = 1.0 - iou
+                center_dist = calculate_center_distance(pred_box, det_box)
+                norm_center_cost = min(1.0, center_dist / 150.0)
+                
+                spatial_cost = 0.7 * iou_cost + 0.3 * norm_center_cost
 
-                if track.signature is not None and det_sig is not None:
+                # 3. Dynamic Weighting Logic
+                det_is_crowded = is_box_crowded(d, det_boxes)
+
+                if track.signature is not None and det_sig is not None and not det_is_crowded:
                     cos_cost = calculate_cosine_distance(track.signature, det_sig)
-                    # 50% iou + 50% visual signature + soft team penalty
-                    cost = 0.50 * iou_cost + 0.50 * cos_cost + team_penalty
+
+                    # Adapt weights dynamically:
+                    if iou > 0.4:
+                        w_spatial, w_vis = 0.65, 0.35
+                    else:
+                        w_spatial, w_vis = 0.35, 0.65
+
+                    cost = (w_spatial * spatial_cost) + (w_vis * cos_cost) + team_penalty
                 else:
-                    cost = iou_cost + team_penalty
+                    # If crowded or signature missing, rely purely on spatial distance + team
+                    cost = spatial_cost + team_penalty
 
                 cost_matrix[t, d] = cost
 
