@@ -26,7 +26,7 @@ shared_resources = {}
 
 # Constants
 MODEL_PATH = os.path.join("models", "osnet_x1_0_msmt17.pth")
-# MODEL_PATH = os.path.join("models", "player_signature_model.pth")
+# MODEL_PATH = os.path.join("models", "my_player_signature_model.pth") # new version fined tuned on basketball players...
 
 
 @asynccontextmanager
