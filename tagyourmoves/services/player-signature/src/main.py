@@ -25,8 +25,9 @@ from src.frame_processor import process_frame
 shared_resources = {}
 
 # Constants
-MODEL_PATH = os.path.join("models", "osnet_x1_0_msmt17.pth")
+# MODEL_PATH = os.path.join("models", "osnet_x1_0_msmt17.pth")
 # MODEL_PATH = os.path.join("models", "my_player_signature_model.pth") # new version fined tuned on basketball players...
+MODEL_PATH = os.path.join("models", "best_fine_tunned_on_my_dataset.pth") # new version fined tuned twice on my basketball players dataset...
 
 
 @asynccontextmanager
