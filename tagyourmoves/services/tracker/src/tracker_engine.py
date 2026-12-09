@@ -8,17 +8,17 @@ from src.track import Track
 def is_box_crowded(
     target_idx: int,
     det_boxes: list,
-    iou_threshold: float = 0.15
+    iou_threshold: float = 0.50
 ) -> bool:
     """Checks if a detected bounding box overlaps significantly with any other detection.
 
-    Used to prevent EMA signature contamination during player occlusions or crossings.
+    Used to adjust matching weights and prevent EMA signature contamination during heavy occlusions.
 
     Args:
         target_idx (int): Index of the detection box to evaluate.
         det_boxes (list): List of all bounding boxes [x1, y1, x2, y2] in the frame.
         iou_threshold (float, optional): Minimum IoU to consider the box crowded.
-            Defaults to 0.15.
+            Defaults to 0.50.
 
     Returns:
         bool: True if the target box overlaps with another detection above the threshold.
@@ -158,7 +158,7 @@ class TrackerEngine:
             self._cleanup_stale_tracks()
             return frame
 
-        # 3. Construct Hybrid Cost Matrix (IoU + Euclidean + Cosine + Team Hard Constraint)
+        # 3. Construct Hybrid Cost Matrix (IoU + Euclidean + Cosine + Team Soft Constraint)
         cost_matrix = np.zeros((len(predicted_boxes), len(det_boxes)), dtype=np.float32)
         for t, (track, pred_box) in enumerate(zip(self.active_tracks, predicted_boxes)):
             for d, (det_box, det_sig, det_team) in enumerate(zip(det_boxes, det_sigs, det_teams)):
@@ -166,7 +166,7 @@ class TrackerEngine:
                 # 1. Soft Team Penalty
                 team_penalty = 0.0
                 if track.team is not None and det_team is not None and track.team != det_team:
-                    team_penalty = 0.25
+                    team_penalty = 0.15
 
                 # 2. Spatial Metrics
                 iou = calculate_iou(pred_box, det_box)
@@ -179,18 +179,22 @@ class TrackerEngine:
                 # 3. Dynamic Weighting Logic
                 det_is_crowded = is_box_crowded(d, det_boxes)
 
-                if track.signature is not None and det_sig is not None and not det_is_crowded:
+                if track.signature is not None and det_sig is not None:
                     cos_cost = calculate_cosine_distance(track.signature, det_sig)
 
-                    # Adapt weights dynamically:
-                    if iou > 0.4:
-                        w_spatial, w_vis = 0.65, 0.35
+                    if det_is_crowded:
+                        # Heavy overlap (>50%): rely mostly on spatial tracking with a light visual hint
+                        w_spatial, w_vis = 0.80, 0.20
+                    elif iou > 0.4:
+                        # Uncrowded & slow movement: favor spatial consistency
+                        w_spatial, w_vis = 0.70, 0.30
                     else:
-                        w_spatial, w_vis = 0.35, 0.65
+                        # Uncrowded & fast movement: balanced spatial and visual matching
+                        w_spatial, w_vis = 0.50, 0.50
 
                     cost = (w_spatial * spatial_cost) + (w_vis * cos_cost) + team_penalty
                 else:
-                    # If crowded or signature missing, rely purely on spatial distance + team
+                    # Fallback if signature is missing
                     cost = spatial_cost + team_penalty
 
                 cost_matrix[t, d] = cost
