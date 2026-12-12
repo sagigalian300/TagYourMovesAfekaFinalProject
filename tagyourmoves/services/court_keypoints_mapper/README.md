@@ -148,7 +148,7 @@ the weights as described above, and start the API:
 ```powershell
 pip install -r requirements.txt
 $env:COURT_MODEL_PATH = "weights\yolo11m_court_v15_db_1280px_best.pt"
-python -m uvicorn src.main:app --host 0.0.0.0 --port 8000
+python -m uvicorn src.main:app --host 0.0.0.0 --port 8005
 ```
 
 `COURT_MODEL_PATH` overrides the default path. `CourtMapper` also accepts
@@ -166,7 +166,7 @@ contracts, and weights directory:
 
 ```powershell
 docker build -t tagyourmoves-court-keypoints-mapper .
-docker run --rm -p 8000:8000 `
+docker run --rm -p 8005:8000 `
   -e COURT_MODEL_PATH=/app/weights/yolo11m_court_v15_db_1280px_best.pt `
   tagyourmoves-court-keypoints-mapper
 ```
