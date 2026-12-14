@@ -46,6 +46,21 @@ export interface Player extends DetectedObject {
 }
 
 /**
+ * Represents a detected referee in a frame.
+ */
+export interface Referee {
+  confidence: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  tracking_id: number | null;
+  shirt_number: number | null;
+  signature: number[] | null;
+  has_ball: boolean;
+}
+
+/**
  * Represents a single analyzed video frame and all objects detected within it.
  */
 export interface Frame {
@@ -59,6 +74,8 @@ export interface Frame {
   rims: Rim[];
   /** List of detected players in the frame. */
   players: Player[];
+  /** List of detected referees in the frame. */
+  referees: Referee[];
 }
 
 /**

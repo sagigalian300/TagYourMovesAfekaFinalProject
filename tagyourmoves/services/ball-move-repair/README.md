@@ -194,8 +194,11 @@ uvicorn main:app --app-dir src --port 8003
 docker build -t tagyourmoves-ball-move-repair .
 ```
 ```bash
-docker run --rm -p 8003:8003 tagyourmoves-ball-move-repair
+docker run --rm -p 8003:8000 tagyourmoves-ball-move-repair
 ```
+
+Inside the container the server listens on port 8000. `-p 8003:8000` maps it to port 8003 on your
+computer, so the URLs in this README work the same with Docker as when running locally.
 
 The image needs only plain Python packages (FastAPI, NumPy, SciPy, FilterPy): the service never
 reads a video, so it doesn't need OpenCV.
@@ -303,13 +306,14 @@ To test camera motion locally, use a model with a rim class: COCO models have no
 
 ```
 ball-move-repair/
-├── Dockerfile                 Service image (python:3.10-slim, uvicorn on port 8003)
+├── Dockerfile                 Service image (python:3.10-slim, uvicorn on port 8000 in the container)
 ├── requirements.txt           Service dependencies
 ├── requirements-dev.txt       Extra dependencies for the local scripts (YOLO, OpenCV)
 ├── .dockerignore              Keeps videos, weights and caches out of the image
 ├── modules/                   Detector weights for the local scripts (yolo26s.pt, ...)
 ├── contracts/                 Contract classes shared between services (do not modify)
-│   └── Ball/Ball.py, Frame/Frame.py, Player/Player.py, Rim/Rim.py
+│   ├── Ball/Ball.py, Frame/Frame.py, Player/Player.py, Rim/Rim.py
+│   └── court/CourtMapping.py   Image-to-court mapping per frame (not used by the service yet)
 └── src/                       Service code
     ├── main.py                FastAPI app: endpoints, request parsing and validation
     └── repairers/
@@ -326,6 +330,11 @@ ball-move-repair/
 `Ball.py`, `Frame.py`, `Player.py` and `Rim.py` are part of the shared contract between services
 and must not be changed. They live in `contracts/` in the service root, outside `src/`, one class
 per subfolder.
+
+`court/CourtMapping.py` is the court contract: for each frame, the homography matrix that maps
+image pixels to court coordinates, with its status (`fresh`, `carried_over` or `lost`) and
+confidence. The service doesn't use it yet, so it isn't on the import path. To use it, add
+`"court"` to `CONTRACT_NAMES` (see below) and import it with `from CourtMapping import CourtMapping`.
 
 The code imports these modules by their bare names (for example `Frame.py` does
 `from Ball import Ball`), so every entry point puts each contract subfolder (`contracts/Ball/`,

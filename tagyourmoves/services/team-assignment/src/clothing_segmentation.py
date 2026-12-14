@@ -1,60 +1,56 @@
 """
-Module for semantic segmentation of clothing using SegFormer.
+Module for semantic segmentation of basketball jerseys using custom YOLOv8-seg.
 """
 
 import cv2
 import torch
 import numpy as np
-from PIL import Image
-from transformers import SegformerImageProcessor, SegformerForSemanticSegmentation
+from ultralytics import YOLO
 
 
 class ClothingSegmenter:
-    """Handles the semantic segmentation of players.
+    """Handles the semantic segmentation of players using fine-tuned YOLOv8-seg.
 
-    Loads the pre-trained SegFormer model once upon initialization and provides 
-    methods to retrieve raw segmentation masks for downstream extractors/detectors.
+    Loads the fine-tuned YOLO model once upon initialization and provides 
+    methods to retrieve binary segmentation masks for jersey region extraction.
     """
 
-    def __init__(self, model_name: str = "matei-dorian/segformer-b5-finetuned-human-parsing"):
-        """Initializes the processor and model."""
-        print(f"[ClothingSegmenter] Loading model '{model_name}'...")
-        self.processor = SegformerImageProcessor.from_pretrained(model_name)
-        self.model = SegformerForSemanticSegmentation.from_pretrained(model_name)
-        
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model.to(self.device)
-        print(f"[ClothingSegmenter] Model loaded successfully on {self.device}.")
+    def __init__(self, model_path: str = "detectors/shirt_segmentation.pt"):
+        """Initializes the YOLO segmentation model."""
+        print(f"[ClothingSegmenter] Loading custom YOLO model from '{model_path}'...")
+        self.device = 0 if torch.cuda.is_available() else "cpu"
+        self.model = YOLO(model_path)
+        print(f"[ClothingSegmenter] Model loaded successfully on device: {self.device}.")
 
-    def get_segmentation_mask(self, player_crop: np.ndarray) -> np.ndarray:
-        """Runs inference and returns the full segmentation mask.
+    def get_segmentation_mask(self, player_crop: np.ndarray, conf: float = 0.15) -> np.ndarray:
+        """Runs inference on player crop and returns a binary 2D mask of the jersey.
 
         Args:
             player_crop (np.ndarray): The cropped BGR image of the person.
+            conf (float): Minimum confidence threshold for detection.
 
         Returns:
-            np.ndarray: A 2D array where each pixel contains the class ID.
-                Returns an empty array if the crop is invalid.
+            np.ndarray: A 2D uint8 binary mask (0 or 255) matching player_crop (H, W).
+                Returns an empty array if no jersey is detected or input is invalid.
         """
-        if player_crop.size == 0:
+        if player_crop is None or player_crop.size == 0:
             return np.array([])
 
-        rgb_crop = cv2.cvtColor(player_crop, cv2.COLOR_BGR2RGB)
-        pil_image = Image.fromarray(rgb_crop)
+        h, w = player_crop.shape[:2]
+        
+        results = self.model.predict(source=player_crop, conf=conf, device=self.device, verbose=False)
 
-        inputs = self.processor(images=pil_image, return_tensors="pt").to(self.device)
-        
-        with torch.no_grad():
-            outputs = self.model(**inputs)
-            
-        logits = outputs.logits.cpu()
-        
-        upsampled_logits = torch.nn.functional.interpolate(
-            logits,
-            size=pil_image.size[::-1], 
-            mode="bilinear",
-            align_corners=False,
-        )
-        
-        # Return the raw 2D mask with class IDs for each pixel
-        return upsampled_logits.argmax(dim=1)[0].numpy()
+        if not results or len(results) == 0 or results[0].masks is None:
+            return np.zeros((h, w), dtype=np.uint8)
+
+        masks_data = results[0].masks.data.cpu().numpy()
+        if len(masks_data) == 0:
+            return np.zeros((h, w), dtype=np.uint8)
+
+        combined_mask = np.sum(masks_data, axis=0) > 0
+        binary_mask = (combined_mask * 255).astype(np.uint8)
+
+        if binary_mask.shape[:2] != (h, w):
+            binary_mask = cv2.resize(binary_mask, (w, h), interpolation=cv2.INTER_NEAREST)
+
+        return binary_mask

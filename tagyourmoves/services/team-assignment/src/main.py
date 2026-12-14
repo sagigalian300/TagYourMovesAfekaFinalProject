@@ -2,7 +2,7 @@
 Main entry point for the team_assignment microservice.
 
 Runs a FastAPI server that handles image and JSON payloads, processes team 
-assignments using a shared AI model, and returns the updated Frame data.
+assignments using a shared YOLOv8-seg model, and returns updated Frame data.
 """
 
 import torch
@@ -16,13 +16,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from contract.frame.Frame import Frame
 from src.clothing_segmentation import ClothingSegmenter
-from src.long_pants_detector import has_long_pants
 from src.shirt_extractor import extract_shirt_from_player
 from src.team_clustering import assign_teams_to_players
 from src.debug_visualizer import save_debug_frame
 
 # Global flag: if True segmentation results will be saved as an image for debug
-DEBUG_MODE = True
+DEBUG_MODE = False
 
 # Global dictionary to hold the AI model in memory while the server runs
 shared_resources = {}
@@ -32,22 +31,16 @@ shared_resources = {}
 async def lifespan(app: FastAPI):
     """Manages the lifespan of the FastAPI application.
 
-    Loads the heavy AI models into memory once during startup and cleans them 
-    up during shutdown. This prevents out-of-memory (OOM) errors and eliminates 
-    loading delays during incoming requests.
+    Loads the custom YOLOv8-seg model into memory once during startup.
 
     Args:
         app (FastAPI): The FastAPI application instance.
     """
-    print("[Startup] Initializing AI Models (Loading single shared SegFormer)...")
-    shared_resources["segmenter"] = ClothingSegmenter()
+    print("[Startup] Initializing Custom YOLOv8-seg Model...")
+    shared_resources["segmenter"] = ClothingSegmenter(model_path="detectors/shirt_segmentation3.pt")
 
-    # checking cuda availability
     print(f"[Device Check] Is PyTorch CUDA available? {torch.cuda.is_available()}")
-    try:
-        print(f"[Device Check] Model is physically loaded on: {shared_resources['segmenter'].model.device}")
-    except AttributeError:
-        print("[Device Check] Couldn't access model.device directly, but CUDA status above indicates capability.")
+    print(f"[Device Check] Model device: {shared_resources['segmenter'].device}")
 
     print("[Startup] Server is ready to accept requests.")
     
@@ -61,7 +54,7 @@ app = FastAPI(title="Team Assignment Microservice", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],  # Allow Next.js frontend
+    allow_origins=["http://localhost:3000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -69,21 +62,6 @@ app.add_middleware(
 
 
 def process_frame(image: np.ndarray, current_frame: Frame, segmenter: ClothingSegmenter) -> Frame:
-    """Processes a single frame to assign teams to detected players.
-
-    Iterates through the players in the frame, identifies referees using 
-    semantic segmentation, extracts shirt crops for actual players, and 
-    assigns team IDs using clustering. Optionally saves a visual debug frame 
-    when DEBUG_MODE is enabled.
-
-    Args:
-        image (np.ndarray): The raw image array (BGR format).
-        current_frame (Frame): The Frame object containing detected players.
-        segmenter (ClothingSegmenter): The shared semantic segmentation model.
-
-    Returns:
-        Frame: The updated Frame object with player 'team' attributes populated.
-    """
     shirt_crops = []
     valid_players = []
     debug_records = []
@@ -97,31 +75,20 @@ def process_frame(image: np.ndarray, current_frame: Frame, segmenter: ClothingSe
         if player_crop.size == 0:
             continue
 
-        pred_seg = segmenter.get_segmentation_mask(player_crop)
-        if pred_seg.size == 0:
-            continue
-
-        is_referee, skin_ratio, dark_ratio, skin_mask = has_long_pants(player_crop, pred_seg)
-        shirt_crop = None
-
-        if is_referee:
-            player.team = 0
-        else:
-            shirt_crop = extract_shirt_from_player(player_crop, pred_seg)
-            if shirt_crop.size > 0:
-                shirt_crops.append(shirt_crop)
-                valid_players.append(player)
+        pred_seg = segmenter.get_segmentation_mask(player_crop, conf=0.25)
+        shirt_crop = extract_shirt_from_player(player_crop, pred_seg)
 
         if DEBUG_MODE:
             debug_records.append({
                 "player": player,
                 "box": (p_x1, p_y1, p_x2, p_y2),
                 "pred_seg": pred_seg,
-                "skin_ratio": skin_ratio,
-                "dark_ratio": dark_ratio,
-                "skin_mask": skin_mask,
                 "isolated_shirt": shirt_crop,
             })
+
+        if pred_seg.size > 0 and cv2.countNonZero(pred_seg) > 0 and shirt_crop.size > 0:
+            shirt_crops.append(shirt_crop)
+            valid_players.append(player)
 
     dominant_colors_bgr = assign_teams_to_players(valid_players, shirt_crops)
 
@@ -139,21 +106,7 @@ async def assign_teams_endpoint(
     image: UploadFile = File(...),
     frame_data: str = Form(...)
 ):
-    """Endpoint to process a frame, assign teams, and return the updated data.
-
-    Accepts multipart/form-data containing the image file and a JSON string 
-    representing the Frame object.
-
-    Args:
-        image (UploadFile): The binary image file.
-        frame_data (str): A JSON string representing the input Frame object.
-
-    Returns:
-        Frame: The processed Frame object with assigned teams.
-        
-    Raises:
-        HTTPException: If the image decoding fails or the JSON is invalid.
-    """
+    """Endpoint to process a frame, assign teams, and return updated data."""
     try:
         frame_dict = json.loads(frame_data)
 

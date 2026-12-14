@@ -18,7 +18,7 @@ from src.detector import ObjectDetector
 shared_resources = {}
 
 # Constants
-MODEL_PATH = os.path.join("src", "detectors", "yolo26s.pt")
+MODEL_PATH = os.path.join("src", "detectors", "yolo26s_4classes.pt")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

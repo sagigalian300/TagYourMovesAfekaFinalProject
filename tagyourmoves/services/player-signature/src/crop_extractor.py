@@ -3,7 +3,7 @@
 from typing import List, Tuple
 import numpy as np
 
-from contracts.player.Player import Player
+from contract.player.Player import Player
 
 
 def extract_player_crops(

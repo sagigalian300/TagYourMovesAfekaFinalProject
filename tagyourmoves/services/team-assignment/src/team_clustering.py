@@ -63,6 +63,30 @@ def _lab_to_bgr(lab_color: np.ndarray) -> Tuple[int, int, int]:
     bgr_pixel = cv2.cvtColor(lab_pixel, cv2.COLOR_LAB2BGR)[0][0]
     return int(bgr_pixel[0]), int(bgr_pixel[1]), int(bgr_pixel[2])
 
+def get_lightness_bgr(bgr_color: np.ndarray) -> float:
+    """Calculates the absolute perceptual lightness (L*) of a single BGR color.
+
+    Converts a single BGR color array into the CIELAB color space to extract 
+    its Lightness component, providing an objective brightness metric.
+
+    Args:
+        bgr_color: A 1D numpy array of shape (3,) representing a color in 
+            BGR format, e.g., np.array([B, G, R], dtype=np.uint8).
+
+    Returns:
+        float: The lightness value (L channel) ranging from 0.0 (pure black)
+        to 255.0 (pure white).
+    """
+    # Reshape the single 1D color array into a 1x1 image matrix for OpenCV compatibility
+    pixel_matrix = np.uint8([[bgr_color]])
+
+    # Convert the 1x1 pixel matrix from BGR to CIELAB space
+    lab_pixel = cv2.cvtColor(pixel_matrix, cv2.COLOR_BGR2LAB)
+
+    # Extract the L channel (Lightness) from the single pixel at (row 0, col 0, channel 0)
+    lightness = float(lab_pixel[0, 0, 0])
+
+    return lightness
 
 def assign_teams_to_players(
     players: List[Player],
@@ -71,7 +95,9 @@ def assign_teams_to_players(
     """Analyzes shirt colors and assigns team IDs to players.
 
     Uses K-Means clustering to find the two dominant team colors across all
-    player crops. Updates the 'team' attribute of each Player object in-place.
+    player crops. Deterministically assigns team 1 to the brighter color cluster 
+    and team 2 to the darker cluster. Updates the 'team' attribute of each 
+    Player object in-place.
 
     Args:
         players (List[Player]): A list of Player objects to be updated.
@@ -99,8 +125,19 @@ def assign_teams_to_players(
     kmeans = KMeans(n_clusters=2, random_state=42, n_init='auto')
     labels = kmeans.fit_predict(X)
 
+    # Extract Lightness (L channel at index 0) from both cluster centroids in LAB space
+    cluster_0_lightness = kmeans.cluster_centers_[0][0]
+    cluster_1_lightness = kmeans.cluster_centers_[1][0]
+
+    # Map the brighter cluster to Team 1 and the darker cluster to Team 2
+    if cluster_0_lightness > cluster_1_lightness:
+        cluster_to_team = {0: 1, 1: 2}
+    else:
+        cluster_to_team = {0: 2, 1: 1}
+
     for i, player in enumerate(players):
-        player.team = int(labels[i]) + 1
+        raw_cluster_label = int(labels[i])
+        player.team = cluster_to_team[raw_cluster_label]
 
     print(f"[Clustering] Successfully assigned {len(players)} players into teams.")
     return dominant_colors_bgr
