@@ -81,7 +81,7 @@ services:
     image: tagyourmoves-ball-move-repair:latest
     container_name: tagyourmoves-ball-move-repair
     ports:
-      - "8003:8003"
+      - "8003:8000"
     volumes:
       - ./services/ball-move-repair:/app
     environment:
